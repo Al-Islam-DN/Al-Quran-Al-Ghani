@@ -7,7 +7,7 @@
   <title>Al-Quran — Read, Listen, Reflect</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Manrope:wght@400;500;600;700;800&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -19,7 +19,7 @@
         <span class="brand-subtitle">The Noble Quran</span>
       </span>
     </button>
-    <div class="header-note">Arabic · Sahih International · Alafasy recitation</div>
+    <div class="header-note" id="headerNote">Arabic · Sahih International · Alafasy recitation</div>
   </header>
 
   <main>
@@ -84,6 +84,7 @@
           <button id="playAllButton" class="button button-gold" type="button">▶ Play all</button>
           <button id="stopAudioButton" class="button button-quiet" type="button" disabled>■ Stop</button>
           <span id="audioStatus" class="audio-status" aria-live="polite"></span>
+          <span id="reciterNow" class="reciter-now" aria-live="polite"></span>
         </div>
         <div class="control-group">
           <span class="control-label" id="fontSizeLabel">Arabic size</span>
@@ -95,6 +96,57 @@
           <input id="translationToggle" type="checkbox" checked>
           <span>Translation</span>
         </label>
+      </div>
+
+      <div class="reader-controls reader-controls-secondary" aria-label="Reciter, repeat, speed, script, mic and tafsir controls">
+        <div class="control-group">
+          <label class="control-label" for="reciterSelect">Reciter</label>
+          <select id="reciterSelect" class="select-control"></select>
+        </div>
+        <div class="control-group">
+          <label class="control-label" for="repeatSelect">Repeat</label>
+          <select id="repeatSelect" class="select-control">
+            <option value="1">1x</option>
+            <option value="3">3x</option>
+            <option value="5">5x</option>
+            <option value="10">10x</option>
+            <option value="25">25x</option>
+            <option value="50">50x</option>
+            <option value="100">100x</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label class="control-label" for="speedSelect">Speed</label>
+          <select id="speedSelect" class="select-control">
+            <option value="0.5">0.5x</option>
+            <option value="0.75">0.75x</option>
+            <option value="1">1x</option>
+            <option value="1.25">1.25x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2">2x</option>
+            <option value="2.5">2.5x</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label class="control-label" for="scriptSelect">Script</label>
+          <select id="scriptSelect" class="select-control">
+            <option value="uthmani">Uthmani</option>
+            <option value="indopak">Indo-Pak</option>
+          </select>
+        </div>
+        <div class="control-group mic-controls">
+          <button id="micToggle" class="button button-quiet" type="button" aria-pressed="false">🎤 Mic mode</button>
+          <span class="mic-privacy">Voice is processed in your browser only — nothing is recorded or sent anywhere.</span>
+        </div>
+        <div class="control-group">
+          <label class="toggle-control" for="tafsirToggle">
+            <input id="tafsirToggle" type="checkbox">
+            <span>Tafsir</span>
+          </label>
+          <select id="tafsirSelect" class="select-control" aria-label="Tafsir source"></select>
+        </div>
+        <p id="micStatus" class="mic-status" role="status" aria-live="polite" hidden></p>
+        <p id="tafsirStatus" class="tafsir-status" role="status" aria-live="polite" hidden></p>
       </div>
 
       <div id="readerStatus" class="status-panel" role="status" aria-live="polite" hidden></div>
@@ -110,7 +162,7 @@
   </main>
 
   <footer class="site-footer">
-    <p>Quran text and recitation are provided through the AlQuran Cloud API. Translation: Sahih International.</p>
+    <p>Quran text and recitation are provided through the AlQuran Cloud API. Translation: Sahih International. Tafsir: Ma'arif al-Qur'an (Mufti Muhammad Shafi) and Ibn Kathir, via the Quran.com API.</p>
   </footer>
 
   <audio id="audioPlayer" preload="none"></audio>
