@@ -22,8 +22,10 @@ const FONT_SCALE_KEY = 'alquran_arabic_font_scale';
 const TRANSLATION_KEY = 'alquran_translation_visible';
 const RECITER_KEY = 'alquran_reciter';
 const REPEAT_KEY = 'alquran_repeat';
+const RANGE_KEY = 'alquran_range';
 const SPEED_KEY = 'alquran_speed';
 const SCRIPT_KEY = 'alquran_script';
+const MUSHAF_KEY = 'alquran_mushaf';
 const TAFSIR_ON_KEY = 'alquran_tafsir_visible';
 const TAFSIR_ID_KEY = 'alquran_tafsir_id';
 const TOUR_OFFER_KEY = 'alquran_tour_offered';
@@ -35,15 +37,18 @@ const PRAYER_LOCATION_KEY = 'alquran_prayer_location';
 // Reciters verified live against https://api.alquran.cloud/v1/edition/format/audio
 // AND spot-checked on surahs 1 and 36: every per-ayah edition below returns a
 // non-empty per-ayah audio URL for every ayah. Sheikh Yasser Al-Dosari's
-// edition "ar.yasseraldossari" is surah-by-surah only: its edition object
-// carries one whole-surah file in `audio` (verified live — surah 1 returns
-// https://cdn.islamic.network/quran/audio-surah/128/ar.yasseraldossari/1.mp3,
-// HTTP 200, audio/mpeg) and its ayahs carry no per-ayah audio, so he is
-// offered as a full-surah reciter (surahFile: true): Play all plays the
-// single file and per-ayah buttons are disabled while he is selected.
+// AlQuran Cloud edition "ar.yasseraldossari" is surah-by-surah only (its
+// ayahs carry no per-ayah audio), so his per-ayah files come from EveryAyah
+// instead — folder "Yasser_Ad-Dussary_128kbps", files named {SSS}{AAA}.mp3
+// (3-digit surah + 3-digit ayah). Verified live with ranged GETs: 001001,
+// 002255, 002286, 036001 and 114006 all return HTTP 206 with content type
+// audio/mpeg, and a bogus file (999999) returns 404, so the pattern is
+// real. With `everyayah` set, fetchSurahAyahs synthesizes each ayah's
+// audio URL from that folder and Dosari works like every other per-ayah
+// reciter (per-ayah play, highlight, repeat, range repeat, speed, echo).
 const RECITERS = [
   { id: 'ar.alafasy', name: 'Mishary Rashid Alafasy' },
-  { id: 'ar.yasseraldossari', name: 'Sheikh Yasser Al-Dosari', surahFile: true, note: 'full-surah audio' },
+  { id: 'ar.yasseraldossari', name: 'Sheikh Yasser Al-Dosari', everyayah: 'Yasser_Ad-Dussary_128kbps' },
   { id: 'ar.husary', name: 'Mahmoud Khalil Al-Husary' },
   { id: 'ar.minshawi', name: 'Mohamed Siddiq El-Minshawi' },
   { id: 'ar.abdulbasitmurattal', name: 'Abdul Basit' },
@@ -117,11 +122,19 @@ const elements = {
   reciterNow: document.getElementById('reciterNow'),
   reciterSelect: document.getElementById('reciterSelect'),
   repeatSelect: document.getElementById('repeatSelect'),
+  rangeFrom: document.getElementById('rangeFrom'),
+  rangeTo: document.getElementById('rangeTo'),
+  playRangeButton: document.getElementById('playRangeButton'),
   speedSelect: document.getElementById('speedSelect'),
-  scriptSelect: document.getElementById('scriptSelect'),
+  mushafSelect: document.getElementById('mushafSelect'),
+  mushafOverlay: document.getElementById('mushafOverlay'),
+  mushafSkip: document.getElementById('mushafSkip'),
   micToggle: document.getElementById('micToggle'),
   micStatus: document.getElementById('micStatus'),
   micHeard: document.getElementById('micHeard'),
+  micMistakes: document.getElementById('micMistakes'),
+  micMistakesTotal: document.getElementById('micMistakesTotal'),
+  micMistakesDetail: document.getElementById('micMistakesDetail'),
   echoToggle: document.getElementById('echoToggle'),
   echoLevel: document.getElementById('echoLevel'),
   echoLevelValue: document.getElementById('echoLevelValue'),
@@ -223,6 +236,33 @@ function readScriptSetting() {
   return storageGet(SCRIPT_KEY) === 'indopak' ? 'indopak' : 'uthmani';
 }
 
+// Mushaf choices for the first-visit picker and the reader toolbar. The
+// mushaf setting subsumes the old Script toggle: 'indopak' selects the
+// Nastaliq presentation, the others use the Uthmani typeface. A stored
+// script preference from before the picker existed maps across
+// (indopak → Indo-Pak, uthmani → Regular).
+// - regular:   the continuous ayah list.
+// - uthmani15: Madani page-by-page reading. AlQuran Cloud ayah objects
+//   carry a verified Madani `page` field (1..604), so the open surah is
+//   grouped by its real pages.
+// - indopak:   Nastaliq (Indo-Pak) font view, continuous. The Quran.com
+//   API's Indo-Pak text endpoint carries no Indo-Pak page numbers (its
+//   by_page endpoint only exposes Madani page numbers), so there is no
+//   verified Indo-Pak pagination to page by — checked live.
+const MUSHAFS = [
+  { id: 'regular', label: 'Regular', blurb: 'The familiar scrolling list of ayahs, with translation and audio for each ayah.' },
+  { id: 'uthmani15', label: 'Uthmani — 15-line pages', blurb: 'Read page by page like the printed Madani mushaf (604 pages), in the Uthmani script.' },
+  { id: 'indopak', label: 'Indo-Pak', blurb: 'Indo-Pak font view — the Nastaliq-style script, as a continuous list.' }
+];
+
+function readMushafSetting() {
+  const saved = storageGet(MUSHAF_KEY);
+  if (MUSHAFS.some((mushaf) => mushaf.id === saved)) return saved;
+  return readScriptSetting() === 'indopak' ? 'indopak' : 'regular';
+}
+
+const INITIAL_MUSHAF = readMushafSetting();
+
 function readTafsirSetting() {
   const value = Number(storageGet(TAFSIR_ID_KEY));
   return TAFSIRS.some((tafsir) => tafsir.id === value) ? value : TAFSIRS[0].id;
@@ -268,12 +308,16 @@ const state = {
   queue: [],
   queuePos: -1,
   repeatIteration: 0,
+  range: { from: 1, to: 1 },
+  rangeBlock: 0,
   fontScale: readNumberSetting(FONT_SCALE_KEY, 1),
   translationVisible: readBooleanSetting(TRANSLATION_KEY, true),
   reciter: readReciterSetting(),
   repeatCount: readRepeatSetting(),
   speed: readSpeedSetting(),
-  script: readScriptSetting(),
+  mushaf: INITIAL_MUSHAF,
+  script: INITIAL_MUSHAF === 'indopak' ? 'indopak' : 'uthmani',
+  pageIndex: 0,
   tafsirOn: readBooleanSetting(TAFSIR_ON_KEY, false),
   tafsirId: readTafsirSetting(),
   audioNote: '',
@@ -302,7 +346,11 @@ const state = {
     finalWords: [],
     interimWords: [],
     restarts: 0,
-    restartTimer: null
+    restartTimer: null,
+    mistakes: [],
+    committed: null,
+    startOffset: 0,
+    followAyah: null
   }
 };
 
@@ -355,6 +403,11 @@ function surahMeta(surah) {
 function reciterName(id) {
   const reciter = RECITERS.find((item) => item.id === id);
   return reciter ? reciter.name : id;
+}
+
+function everyAyahUrl(folder, surahNumber, ayahNumber) {
+  const pad = (value) => String(value).padStart(3, '0');
+  return `https://everyayah.com/data/${folder}/${pad(surahNumber)}${pad(ayahNumber)}.mp3`;
 }
 
 function isSurahFileReciter(id) {
@@ -574,7 +627,11 @@ function mergeEditions(editions) {
     numberInSurah: ayah.numberInSurah,
     arabic: ayah.text,
     translation: translations.get(ayah.numberInSurah) || '',
-    audio: audioUrls.get(ayah.numberInSurah) || ''
+    audio: audioUrls.get(ayah.numberInSurah) || '',
+    // Madani mushaf page (1..604) — the quran-uthmani edition carries a
+    // verified `page` field on every ayah (spot-checked live, surah 36:
+    // pages 440–445). Used by the Uthmani 15-line page mode.
+    page: Number.isFinite(ayah.page) ? ayah.page : null
   })).sort((a, b) => a.numberInSurah - b.numberInSurah);
 
   // Surah-by-surah editions (e.g. Sheikh Yasser Al-Dosari) carry one
@@ -591,6 +648,15 @@ async function fetchSurahAyahs(surahNumber) {
   try {
     const editions = await fetchJson(`${API_BASE}/surah/${surahNumber}/editions/${buildEditions(state.reciter)}`);
     result = mergeEditions(editions);
+    const reciter = RECITERS.find((item) => item.id === state.reciter);
+    if (reciter && reciter.everyayah) {
+      // This reciter's AlQuran Cloud edition is surah-only, so per-ayah
+      // audio comes from EveryAyah (verified — see the RECITERS note).
+      result.ayahs.forEach((ayah) => {
+        ayah.audio = everyAyahUrl(reciter.everyayah, surahNumber, ayah.numberInSurah);
+      });
+      result.surahAudio = '';
+    }
   } catch (error) {
     if (state.reciter === FALLBACK_RECITER) throw error;
     // Chosen reciter failed: fall back to Alafasy audio for this surah.
@@ -631,11 +697,14 @@ async function openSurah(surahNumber, targetAyah = null) {
     state.ayahs = ayahs;
     state.surahAudio = result.surahAudio || '';
     elements.readerStatus.hidden = true;
-    renderAyahs();
 
     const ayahToSave = targetAyah && ayahs.some((ayah) => ayah.numberInSurah === targetAyah)
       ? targetAyah
       : 1;
+    // In page mode, open on the page holding the ayah we are heading to.
+    state.pageIndex = 0;
+    showPageContaining(ayahToSave);
+    renderAyahs();
     saveLastRead(surahNumber, ayahToSave);
 
     if (targetAyah) {
@@ -674,7 +743,7 @@ function renderAyahs() {
   elements.ayahList.classList.toggle('hide-translation', !state.translationVisible);
   elements.ayahList.replaceChildren();
 
-  state.ayahs.forEach((ayah, index) => {
+  visibleAyahEntries().forEach(({ ayah, index }) => {
     const article = document.createElement('article');
     article.className = 'ayah-card';
     article.id = `ayah-${ayah.numberInSurah}`;
@@ -707,6 +776,18 @@ function renderAyahs() {
     }
     playButton.addEventListener('click', () => toggleAyahPlayback(index));
 
+    const micButton = document.createElement('button');
+    micButton.type = 'button';
+    micButton.className = 'ayah-action ayah-mic-button';
+    micButton.dataset.ayah = String(ayah.numberInSurah);
+    micButton.textContent = '🎤';
+    micButton.title = 'Start Mic mode here';
+    micButton.setAttribute('aria-label', `Start Mic mode at ayah ${ayah.numberInSurah}`);
+    micButton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      handleAyahMicButton(index);
+    });
+
     const bookmarkButton = document.createElement('button');
     bookmarkButton.type = 'button';
     bookmarkButton.className = 'ayah-action ayah-bookmark-button';
@@ -716,8 +797,26 @@ function renderAyahs() {
     bookmarkButton.setAttribute('aria-pressed', 'false');
     bookmarkButton.addEventListener('click', () => toggleBookmark(ayah.numberInSurah));
 
-    actions.append(playButton, bookmarkButton);
+    actions.append(playButton, micButton, bookmarkButton);
     top.append(badge, actions);
+
+    // Click-to-follow (Mic mode on): clicking the ayah moves the follow
+    // position to it, and clicking a word starts from that word. Buttons
+    // keep their own behavior.
+    article.addEventListener('click', (event) => {
+      if (!state.mic.on) return;
+      if (event.target.closest('button')) return;
+      const wordSpan = event.target.closest('.word');
+      if (wordSpan && article.contains(wordSpan)) {
+        const spans = Array.from(article.querySelectorAll('.word'));
+        const wordIndex = spans.indexOf(wordSpan);
+        if (wordIndex >= 0) {
+          jumpMicToAyah(index, wordIndex);
+          return;
+        }
+      }
+      jumpMicToAyah(index);
+    });
 
     const displayText = ayahDisplayText(surah, ayah);
     ayah.displayText = displayText;
@@ -734,6 +833,9 @@ function renderAyahs() {
         span.textContent = pair.raw;
         arabic.append(span, document.createTextNode(' '));
       });
+      // Re-apply any mistakes already recorded for this ayah this session
+      // (renderAyahs can run again mid-session, e.g. toggling tafsir).
+      applyMistakeClasses(arabic.querySelectorAll('.word'), index);
     } else {
       arabic.textContent = displayText;
     }
@@ -767,10 +869,12 @@ function renderAyahs() {
 
   applyFontScale();
   markBookmarkedAyah();
+  populateRangeControls();
   updatePlaybackUi();
   observeAyahs();
   if (state.mic.on) markMicActiveCard(false);
   if (state.tafsirOn) loadTafsir();
+  updatePageNav();
 }
 
 function markBookmarkedAyah() {
@@ -809,7 +913,18 @@ function toggleBookmark(ayahNumber) {
 }
 
 function scrollToAyah(ayahNumber, behavior = 'smooth') {
-  const target = document.getElementById(`ayah-${ayahNumber}`);
+  let target = document.getElementById(`ayah-${ayahNumber}`);
+  if (!target && isPageMode()) {
+    // The ayah lives on another mushaf page — flip to its page first
+    // (audio advance, mic advance and bookmark jumps all land here).
+    const groups = pageGroups();
+    const groupIndex = groups.findIndex((group) => group.entries.some((entry) => entry.ayah.numberInSurah === ayahNumber));
+    if (groupIndex >= 0 && groupIndex !== state.pageIndex) {
+      state.pageIndex = groupIndex;
+      renderAyahs();
+      target = document.getElementById(`ayah-${ayahNumber}`);
+    }
+  }
   if (target && typeof target.scrollIntoView === 'function') {
     target.scrollIntoView({ block: 'center', behavior });
   }
@@ -867,7 +982,95 @@ function setTranslationVisible(visible) {
 
 function applyScript() {
   document.body.classList.toggle('script-indopak', state.script === 'indopak');
-  elements.scriptSelect.value = state.script;
+  elements.mushafSelect.value = state.mushaf;
+}
+
+// Page mode is the Uthmani 15-line mushaf: the open surah's ayahs are
+// grouped by their real Madani page numbers. (Indo-Pak has no verified
+// page data — see the MUSHAFS note — so it reads as a continuous list.)
+function isPageMode() {
+  return state.mushaf === 'uthmani15';
+}
+
+function pageGroups() {
+  const groups = [];
+  let current = null;
+  state.ayahs.forEach((ayah, index) => {
+    const page = Number.isFinite(ayah.page) ? ayah.page : null;
+    if (!current || current.page !== page) {
+      current = { page, entries: [] };
+      groups.push(current);
+    }
+    current.entries.push({ ayah, index });
+  });
+  return groups;
+}
+
+// The ayah entries renderAyahs should draw: everything in list modes,
+// just the current page's ayahs in page mode.
+function visibleAyahEntries() {
+  const all = state.ayahs.map((ayah, index) => ({ ayah, index }));
+  if (!isPageMode() || !state.ayahs.length) return all;
+  const groups = pageGroups();
+  const group = groups[Math.min(Math.max(0, state.pageIndex), groups.length - 1)];
+  return group ? group.entries : all;
+}
+
+function updatePageNav() {
+  const navs = document.querySelectorAll('.page-nav');
+  if (!isPageMode() || !state.currentSurah || !state.ayahs.length) {
+    navs.forEach((nav) => { nav.hidden = true; });
+    return;
+  }
+  const groups = pageGroups();
+  const index = Math.min(Math.max(0, state.pageIndex), groups.length - 1);
+  const group = groups[index];
+  const label = group && Number.isFinite(group.page) ? `Page ${group.page} of 604` : '';
+  navs.forEach((nav) => {
+    nav.hidden = false;
+    const labelEl = nav.querySelector('.page-label');
+    if (labelEl) labelEl.textContent = label;
+    const prev = nav.querySelector('.page-prev');
+    const next = nav.querySelector('.page-next');
+    if (prev) prev.disabled = index <= 0;
+    if (next) next.disabled = index >= groups.length - 1;
+  });
+}
+
+function goToPage(pageIndex) {
+  const groups = pageGroups();
+  if (!groups.length) return;
+  state.pageIndex = Math.min(Math.max(0, pageIndex), groups.length - 1);
+  renderAyahs();
+  const first = groups[state.pageIndex].entries[0];
+  if (first) scrollToAyah(first.ayah.numberInSurah, 'auto');
+  else window.scrollTo({ top: 0 });
+}
+
+// Position page mode on the page containing the given ayah.
+function showPageContaining(ayahNumber) {
+  if (!isPageMode()) return;
+  const groups = pageGroups();
+  const index = groups.findIndex((group) => group.entries.some((entry) => entry.ayah.numberInSurah === ayahNumber));
+  state.pageIndex = index >= 0 ? index : 0;
+}
+
+// Switch the mushaf (picker or toolbar): persists the choice, keeps the
+// legacy script key in step, re-derives the script presentation, and
+// re-renders the open surah positioned at the last-read ayah.
+function setMushaf(id) {
+  if (!MUSHAFS.some((mushaf) => mushaf.id === id)) return;
+  state.mushaf = id;
+  state.script = id === 'indopak' ? 'indopak' : 'uthmani';
+  storageSet(MUSHAF_KEY, id);
+  storageSet(SCRIPT_KEY, state.script);
+  applyScript();
+  if (state.currentSurah && state.ayahs.length) {
+    const saved = getLastRead();
+    const anchor = saved && saved.surah === state.currentSurah.number ? saved.ayah : state.ayahs[0].numberInSurah;
+    showPageContaining(anchor);
+    renderAyahs();
+  }
 }
 
 function updateReciterUi() {
@@ -895,6 +1098,9 @@ function updatePlaybackUi() {
   elements.playAllButton.textContent = state.playbackMode === 'all' && hasTrack
     ? (isPlaying ? '❚❚ Pause all' : '▶ Resume all')
     : '▶ Play all';
+  elements.playRangeButton.textContent = state.playbackMode === 'range' && hasTrack
+    ? (isPlaying ? '❚❚ Pause range' : '▶ Resume range')
+    : '▶ Play range';
   elements.stopAudioButton.disabled = !hasTrack;
 
   document.querySelectorAll('.ayah-play-button').forEach((button) => {
@@ -909,6 +1115,13 @@ function updatePlaybackUi() {
   if (state.currentSurah && state.surahFilePlaying && hasTrack) {
     const repeatNote = state.repeatCount > 1 ? ` · repeat ${state.repeatIteration}/${state.repeatCount}` : '';
     elements.audioStatus.textContent = `${isPlaying ? 'Now playing' : 'Paused'}: full surah — ${reciterName(state.reciter)}${repeatNote}`;
+  } else if (state.currentSurah && state.playingIndex >= 0 && hasTrack && state.playbackMode === 'range') {
+    const ayahNumber = state.ayahs[state.playingIndex]?.numberInSurah;
+    const block = state.rangeBlock > 0 ? state.rangeBlock : 1;
+    const round = Math.floor(state.queuePos / block) + 1;
+    elements.audioStatus.textContent = ayahNumber
+      ? `${isPlaying ? 'Playing' : 'Paused'} range ${state.range.from}–${state.range.to} · round ${round}/${state.repeatCount} · ayah ${ayahNumber}`
+      : '';
   } else if (state.currentSurah && state.playingIndex >= 0 && hasTrack) {
     const ayahNumber = state.ayahs[state.playingIndex]?.numberInSurah;
     const repeatNote = state.repeatCount > 1 ? ` · repeat ${state.repeatIteration}/${state.repeatCount}` : '';
@@ -924,13 +1137,28 @@ function updatePlaybackUi() {
 
 // Build the playback queue: for "all", every ayah (with audio) from
 // startIndex onward, each repeated state.repeatCount times; for "single",
-// just the one ayah repeated state.repeatCount times. For a full-surah
-// reciter the queue is the whole-surah file (SURAH_ENTRY) repeated
-// state.repeatCount times, in both modes.
+// just the one ayah repeated state.repeatCount times; for "range", the
+// ayahs From..To as one block, with the WHOLE BLOCK repeated
+// state.repeatCount times (so From==To is exactly the per-ayah repeat).
+// For a full-surah reciter the queue is the whole-surah file (SURAH_ENTRY)
+// repeated state.repeatCount times, in all modes.
 function buildQueue(mode, startIndex) {
   const queue = [];
   if (isSurahFileMode()) {
     for (let r = 0; r < state.repeatCount; r++) queue.push(SURAH_ENTRY);
+    return queue;
+  }
+  if (mode === 'range') {
+    const block = [];
+    state.ayahs.forEach((ayah, index) => {
+      if (ayah.numberInSurah >= state.range.from
+        && ayah.numberInSurah <= state.range.to
+        && ayah.audio) {
+        block.push(index);
+      }
+    });
+    state.rangeBlock = block.length;
+    for (let r = 0; r < state.repeatCount; r++) queue.push(...block);
     return queue;
   }
   if (mode === 'single') {
@@ -1054,6 +1282,106 @@ function togglePlayAll() {
     return;
   }
   startQueuedPlayback('all', 0);
+}
+
+// "Play range" is the dedicated way to hear the From..To ayahs: Play all
+// always plays the whole surah from the top, unchanged. Pressing Play
+// range while a range is already playing pauses/resumes it, like Play all.
+function toggleRangePlayback() {
+  if (!state.ayahs.length || isSurahFileMode()) return;
+  if (state.playbackMode === 'range' && state.queuePos >= 0) {
+    togglePauseResume();
+    return;
+  }
+  startQueuedPlayback('range', 0);
+}
+
+/* ---------------- Ayah range (From..To) selection ---------------- */
+
+// The chosen range is remembered per surah: RANGE_KEY holds a JSON map of
+// surah number -> { from, to } (ayah numbers).
+function readRangeMap() {
+  try {
+    const saved = JSON.parse(storageGet(RANGE_KEY));
+    return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+  } catch (error) {
+    return {};
+  }
+}
+
+function persistRange() {
+  if (!state.currentSurah) return;
+  const map = readRangeMap();
+  map[state.currentSurah.number] = { from: state.range.from, to: state.range.to };
+  storageSet(RANGE_KEY, JSON.stringify(map));
+}
+
+// The range to show for the open surah: the remembered one if there is a
+// valid saved entry, otherwise From = the reader's current ayah (the
+// last-read ayah for this surah, else ayah 1) and To = From.
+function rangeForCurrentSurah() {
+  const count = state.ayahs.length;
+  const clamp = (value) => Math.min(Math.max(1, value), Math.max(1, count));
+  const saved = state.currentSurah ? readRangeMap()[state.currentSurah.number] : null;
+  if (saved && Number.isFinite(saved.from) && Number.isFinite(saved.to)) {
+    const from = clamp(Math.round(saved.from));
+    const to = Math.max(from, clamp(Math.round(saved.to)));
+    return { from, to };
+  }
+  const lastRead = getLastRead();
+  const current = lastRead && state.currentSurah && lastRead.surah === state.currentSurah.number
+    ? lastRead.ayah
+    : 1;
+  const from = clamp(current);
+  return { from, to: from };
+}
+
+function populateRangeControls() {
+  const count = state.ayahs.length;
+  state.range = rangeForCurrentSurah();
+  [elements.rangeFrom, elements.rangeTo].forEach((select) => {
+    select.replaceChildren();
+    for (let n = 1; n <= count; n++) {
+      const option = document.createElement('option');
+      option.value = String(n);
+      option.textContent = String(n);
+      select.append(option);
+    }
+  });
+  elements.rangeFrom.value = String(state.range.from);
+  elements.rangeTo.value = String(state.range.to);
+  updateRangeControls();
+}
+
+// Range repeat needs per-ayah files, so the controls are disabled for a
+// full-surah reciter (Dosari) — the Play range button carries the reason.
+function updateRangeControls() {
+  const disabled = isSurahFileMode() || !state.ayahs.length;
+  elements.rangeFrom.disabled = disabled;
+  elements.rangeTo.disabled = disabled;
+  elements.playRangeButton.disabled = disabled;
+  elements.playRangeButton.title = isSurahFileMode()
+    ? 'Full-surah reciter — range repeat is not available'
+    : '';
+}
+
+function handleRangeChange(changed) {
+  if (!state.ayahs.length) return;
+  let from = Number(elements.rangeFrom.value);
+  let to = Number(elements.rangeTo.value);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return;
+  // Clamp From <= To by moving the end that was NOT just changed.
+  if (from > to) {
+    if (changed === 'to') from = to;
+    else to = from;
+  }
+  state.range = { from, to };
+  elements.rangeFrom.value = String(from);
+  elements.rangeTo.value = String(to);
+  persistRange();
+  // A range that is already playing was queued from the old endpoints:
+  // stop it so the next Play range press starts the new range cleanly.
+  if (state.playbackMode === 'range') stopAudio();
 }
 
 function stopAudio() {
@@ -1308,11 +1636,19 @@ function handleRepeatChange() {
   // If something is playing, rebuild the remaining queue with the new count
   // (the currently playing track itself is not interrupted).
   if (state.queuePos >= 0 && state.playingIndex >= 0 && state.playbackMode) {
-    const mode = state.playbackMode;
-    const currentIndex = state.playingIndex;
-    const iteration = state.repeatIteration;
-    state.queue = buildQueue(mode, currentIndex);
-    state.queuePos = Math.min(Math.max(iteration - 1, 0), Math.max(state.queue.length - 1, 0));
+    if (state.playbackMode === 'range') {
+      // The range block itself does not change with the repeat count, so
+      // the same queue position still points at the playing ayah — just
+      // clamp it if the new queue is shorter (fewer rounds left).
+      state.queue = buildQueue('range', 0);
+      state.queuePos = Math.min(state.queuePos, Math.max(state.queue.length - 1, 0));
+    } else {
+      const mode = state.playbackMode;
+      const currentIndex = state.playingIndex;
+      const iteration = state.repeatIteration;
+      state.queue = buildQueue(mode, currentIndex);
+      state.queuePos = Math.min(Math.max(iteration - 1, 0), Math.max(state.queue.length - 1, 0));
+    }
   }
   updatePlaybackUi();
 }
@@ -1326,13 +1662,11 @@ function handleSpeedChange() {
   if (elements.echoPlayer) elements.echoPlayer.playbackRate = value;
 }
 
-function handleScriptChange() {
-  const value = elements.scriptSelect.value === 'indopak' ? 'indopak' : 'uthmani';
-  state.script = value;
-  storageSet(SCRIPT_KEY, value);
-  applyScript();
-  // The API text edition is Uthmani for both modes (no Indo-Pak text edition
-  // exists), so only the typeface changes — no refetch needed.
+function handleMushafChange() {
+  // The mushaf setting subsumes the old Script toggle (see MUSHAFS). The
+  // API text edition is Uthmani for every mode (no Indo-Pak text edition
+  // exists), so switching never needs a refetch — setMushaf re-renders.
+  setMushaf(elements.mushafSelect.value);
 }
 
 /* ---------------- Mic mode (follow-along recitation) ---------------- */
@@ -1382,6 +1716,9 @@ function setMicAyah(index, completedAyahNumber = null) {
   state.mic.wordPos = 0;
   state.mic.finalWords = [];
   state.mic.interimWords = [];
+  state.mic.committed = null;
+  state.mic.startOffset = 0;
+  state.mic.followAyah = null;
   updateHeardLine();
   const ayah = currentMicAyah();
   if (!ayah || !state.currentSurah) return;
@@ -1411,22 +1748,62 @@ function highlightMicWords() {
 // match and follow-along would stall on them. Returns the pointer (how
 // far into the ayah the recitation has reached, counting skipped words)
 // and the set of expected indices that were actually matched.
-function matchSpokenWords(expected, spoken) {
+//
+// With collectMistakes, the scan also reports, for mistake feedback:
+// - skipped: expected indices the pointer jumped over without a match
+//   (words the reciter missed), and
+// - wrongs: spoken words that matched nothing in the window, as
+//   { heard, expectedIndex } pairs (the expected word at the pointer).
+// Two kinds of non-matching words are NOT counted as wrong: a repeat of
+// the word just matched correctly (the reciter saying it twice), and a
+// stuttered repeat of the immediately preceding wrong word. The scan is
+// a pure left-to-right pass, so its results over a growing transcript
+// are prefix-stable — earlier events never change when words are added,
+// which lets processMicTranscript diff successive runs to find only the
+// NEW mistakes.
+function matchSpokenWords(expected, spoken, collectMistakes = false) {
   const matched = new Set();
+  const wrongs = [];
   const expectedLoose = expected.map((word) => word.replace(/ا/g, ''));
   let pointer = 0;
+  let lastMatched = -1;
+  let prevSpoken = null;
+  let prevWasWrong = false;
   for (const word of spoken) {
     if (pointer >= expected.length) break;
     const loose = word.replace(/ا/g, '');
+    let hit = -1;
     for (let k = 0; k <= 3 && pointer + k < expected.length; k++) {
       if (expected[pointer + k] === word || expectedLoose[pointer + k] === loose) {
-        matched.add(pointer + k);
-        pointer = pointer + k + 1;
+        hit = pointer + k;
         break;
       }
     }
+    if (hit >= 0) {
+      matched.add(hit);
+      lastMatched = hit;
+      pointer = hit + 1;
+      prevWasWrong = false;
+    } else if (collectMistakes) {
+      const repeatsMatch = lastMatched >= 0
+        && (expected[lastMatched] === word || expectedLoose[lastMatched] === loose);
+      const stutters = prevWasWrong && prevSpoken === word;
+      if (!repeatsMatch && !stutters) {
+        wrongs.push({ heard: word, expectedIndex: pointer });
+        prevWasWrong = true;
+      } else if (repeatsMatch) {
+        prevWasWrong = false;
+      }
+      // A stutter keeps prevWasWrong set, so a third identical word in a
+      // row is passed over too.
+    }
+    prevSpoken = word;
   }
-  return { pointer, matched };
+  const skipped = [];
+  for (let i = 0; i < pointer; i++) {
+    if (!matched.has(i)) skipped.push(i);
+  }
+  return { pointer, matched, skipped, wrongs };
 }
 
 // The "Heard:" line shows the last ~12 words the browser reported, so the
@@ -1444,18 +1821,129 @@ function updateHeardLine() {
   elements.micHeard.hidden = false;
 }
 
+// Paint the recorded mistakes for one ayah onto its word spans: missed
+// words get .word-missed (rose), wrong-word positions get .word-wrong
+// (amber). The classes are only ever added here, so they survive ayah
+// advances and coexist with the gold .word-matched highlight.
+function applyMistakeClasses(spans, ayahIndex) {
+  if (!spans || !spans.length) return;
+  state.mic.mistakes.forEach((mistake) => {
+    if (mistake.ayahIndex !== ayahIndex) return;
+    const span = spans[mistake.expectedIndex];
+    if (span) span.classList.add(mistake.type === 'missed' ? 'word-missed' : 'word-wrong');
+  });
+}
+
+function applyMistakeStyling(ayahIndex) {
+  const ayah = state.ayahs[ayahIndex];
+  if (!ayah) return;
+  const card = document.getElementById(`ayah-${ayah.numberInSurah}`);
+  if (!card) return;
+  applyMistakeClasses(card.querySelectorAll('.word'), ayahIndex);
+}
+
+// The mistakes panel: a session total plus a short detail line for the
+// most recent ayah that has mistakes ("Ayah 3 — missed: X · heard "a"
+// for "b""), capped with a "+N more" tail so it never grows unbounded.
+function renderMicMistakes() {
+  if (!elements.micMistakes) return;
+  const total = state.mic.mistakes.length;
+  if (!total) {
+    elements.micMistakes.hidden = true;
+    elements.micMistakesTotal.textContent = '';
+    elements.micMistakesDetail.textContent = '';
+    return;
+  }
+  elements.micMistakes.hidden = false;
+  elements.micMistakesTotal.textContent = `Mistakes this session: ${total}`;
+  const last = state.mic.mistakes[total - 1];
+  const forAyah = state.mic.mistakes.filter((mistake) => mistake.ayahIndex === last.ayahIndex);
+  const parts = forAyah.slice(0, 4).map((mistake) => (mistake.type === 'missed'
+    ? `missed: ${mistake.expected}`
+    : `heard "${mistake.heard}" for "${mistake.expected}"`));
+  let detail = `Ayah ${last.ayahNumber} — ${parts.join(' · ')}`;
+  if (forAyah.length > parts.length) detail += ` · +${forAyah.length - parts.length} more`;
+  elements.micMistakesDetail.textContent = detail;
+}
+
+// Diff the latest committed-transcript analysis for the current ayah
+// against the previous one and record only the NEW mistakes (the scan
+// is prefix-stable, so nothing is ever double-counted). Runs BEFORE the
+// completion check in processMicTranscript, so mistakes made in the
+// words that complete an ayah are still recorded for it. The analysis
+// indices are relative to the ayah slice being followed (see
+// state.mic.startOffset), so they are translated back to absolute word
+// indices here. A mistake already recorded for this ayah (same kind,
+// same word, same heard word) is never recorded twice — that keeps the
+// session count consistent when the reciter jumps away from an ayah
+// and later returns to it.
+function recordMicMistakes(ayah, analysis, offset = 0) {
+  const prev = state.mic.committed;
+  state.mic.committed = analysis;
+  const prevSkipped = prev ? prev.skipped : [];
+  const prevWrongCount = prev ? prev.wrongs.length : 0;
+  const newSkips = analysis.skipped.filter((index) => !prevSkipped.includes(index));
+  const newWrongs = analysis.wrongs.slice(prevWrongCount);
+  if (!newSkips.length && !newWrongs.length) return;
+
+  const ayahIndex = state.mic.ayahIndex;
+  const alreadyRecorded = (type, expectedIndex, heard) => state.mic.mistakes.some(
+    (mistake) => mistake.ayahIndex === ayahIndex
+      && mistake.type === type
+      && mistake.expectedIndex === expectedIndex
+      && mistake.heard === heard
+  );
+  let added = false;
+  newSkips.forEach((index) => {
+    const absolute = offset + index;
+    if (alreadyRecorded('missed', absolute, '')) return;
+    state.mic.mistakes.push({
+      ayahIndex,
+      ayahNumber: ayah.numberInSurah,
+      type: 'missed',
+      expectedIndex: absolute,
+      expected: ayah.micPairs[absolute].raw,
+      heard: ''
+    });
+    added = true;
+  });
+  newWrongs.forEach((wrong) => {
+    const absolute = offset + wrong.expectedIndex;
+    if (alreadyRecorded('wrong', absolute, wrong.heard)) return;
+    state.mic.mistakes.push({
+      ayahIndex,
+      ayahNumber: ayah.numberInSurah,
+      type: 'wrong',
+      expectedIndex: absolute,
+      expected: ayah.micPairs[absolute] ? ayah.micPairs[absolute].raw : '',
+      heard: wrong.heard
+    });
+    added = true;
+  });
+  if (!added) return;
+  applyMistakeStyling(ayahIndex);
+  renderMicMistakes();
+}
+
 function processMicTranscript() {
   if (!state.mic.on) return;
   const ayah = currentMicAyah();
   if (!ayah || !ayah.micPairs || !ayah.micPairs.length) return;
 
-  const expected = ayah.micPairs.map((pair) => pair.norm);
+  // Follow-along can start mid-ayah (a clicked word): matching then runs
+  // against the remaining slice of the ayah, and all indices are offset
+  // back to absolute word positions for highlighting and mistakes.
+  const fullExpected = ayah.micPairs.map((pair) => pair.norm);
+  const offset = Math.min(state.mic.startOffset || 0, Math.max(0, fullExpected.length - 1));
+  const expected = fullExpected.slice(offset);
   // Final results are the committed transcript; interim results only feed
-  // the live highlight preview (and the Heard line).
-  const committed = matchSpokenWords(expected, state.mic.finalWords);
+  // the live highlight preview (and the Heard line). Mistakes are counted
+  // from final results only.
+  const committed = matchSpokenWords(expected, state.mic.finalWords, true);
+  recordMicMistakes(ayah, committed, offset);
   const preview = matchSpokenWords(expected, state.mic.finalWords.concat(state.mic.interimWords));
 
-  const highlight = Math.max(committed.pointer, preview.pointer);
+  const highlight = offset + Math.max(committed.pointer, preview.pointer);
   if (highlight !== state.mic.wordPos) {
     state.mic.wordPos = highlight;
     highlightMicWords();
@@ -1488,7 +1976,11 @@ function completeMicAyah() {
 function micListeningStatus() {
   const ayah = currentMicAyah();
   if (!ayah || !state.currentSurah) return 'Listening…';
-  return `Listening… recite Ayah ${ayah.numberInSurah} of ${state.currentSurah.numberOfAyahs}`;
+  const base = `Listening… recite Ayah ${ayah.numberInSurah} of ${state.currentSurah.numberOfAyahs}`;
+  // After a click-to-follow jump (or a per-ayah start), keep the
+  // "Following from ayah N" marker in the listening status until the
+  // ayah is completed and following advances on its own.
+  return state.mic.followAyah === ayah.numberInSurah ? `Following from ayah ${ayah.numberInSurah} · ${base}` : base;
 }
 
 function scheduleRecognitionRestart() {
@@ -1591,7 +2083,7 @@ function startRecognition() {
   }
 }
 
-function startMic() {
+function startMic(startIndex = null) {
   if (!state.currentSurah || !state.ayahs.length) return;
   const Ctor = speechRecognitionCtor();
   if (!Ctor) {
@@ -1605,17 +2097,72 @@ function startMic() {
   state.mic.restarts = 0;
   state.mic.finalWords = [];
   state.mic.interimWords = [];
+  // A new Mic session starts with a clean mistake slate.
+  state.mic.mistakes = [];
+  state.mic.committed = null;
+  state.mic.startOffset = 0;
+  renderMicMistakes();
   elements.micToggle.setAttribute('aria-pressed', 'true');
   elements.micToggle.textContent = '🎤 Mic mode: On';
 
-  const saved = getLastRead();
-  const startAyahNumber = saved && saved.surah === state.currentSurah.number ? saved.ayah : 1;
-  const startIndex = Math.max(0, state.ayahs.findIndex((ayah) => ayah.numberInSurah === startAyahNumber));
-  state.mic.ayahIndex = startIndex;
+  // Without an explicit start ayah (the toolbar toggle), follow from the
+  // bookmarked ayah as before; a per-ayah "start here" button passes one.
+  let resolvedIndex;
+  if (Number.isInteger(startIndex) && state.ayahs[startIndex]) {
+    resolvedIndex = startIndex;
+  } else {
+    const saved = getLastRead();
+    const startAyahNumber = saved && saved.surah === state.currentSurah.number ? saved.ayah : 1;
+    resolvedIndex = Math.max(0, state.ayahs.findIndex((ayah) => ayah.numberInSurah === startAyahNumber));
+  }
+  state.mic.ayahIndex = resolvedIndex;
 
   renderAyahs(); // re-renders Arabic as word spans for highlighting
-  setMicAyah(startIndex);
+  setMicAyah(resolvedIndex);
+  if (Number.isInteger(startIndex) && state.ayahs[startIndex]) {
+    state.mic.followAyah = state.ayahs[startIndex].numberInSurah;
+    setMicStatus(micListeningStatus());
+  }
   startRecognition();
+}
+
+// Move the follow position to a specific word of the current ayah:
+// matching restarts from that word (words before it count as passed).
+function setMicWordPosition(wordIndex) {
+  const ayah = currentMicAyah();
+  if (!ayah || !ayah.micPairs || !ayah.micPairs.length) return;
+  const clamped = Math.min(Math.max(0, wordIndex), ayah.micPairs.length - 1);
+  state.mic.startOffset = clamped;
+  state.mic.finalWords = [];
+  state.mic.interimWords = [];
+  state.mic.committed = null;
+  state.mic.wordPos = clamped;
+  highlightMicWords();
+  updateHeardLine();
+}
+
+// Click-to-follow while Mic mode is on: clicking an ayah moves the
+// follow position there; clicking a word starts from that word. The
+// mistake record is untouched — the session (and its counter) keeps
+// running across jumps, and already-recorded mistakes stay recorded.
+function jumpMicToAyah(index, wordIndex = null) {
+  if (!state.mic.on || !state.ayahs[index] || !state.currentSurah) return;
+  if (index !== state.mic.ayahIndex || wordIndex === null) {
+    setMicAyah(index);
+  }
+  if (wordIndex !== null) setMicWordPosition(wordIndex);
+  state.mic.followAyah = state.ayahs[index].numberInSurah;
+  setMicStatus(micListeningStatus());
+}
+
+// The per-ayah mic button: with Mic mode off it starts a session at
+// that ayah; with Mic mode on it moves the follow position there.
+function handleAyahMicButton(index) {
+  if (state.mic.on) {
+    jumpMicToAyah(index);
+  } else {
+    startMic(index);
+  }
 }
 
 function stopMic(options = {}) {
@@ -1625,6 +2172,9 @@ function stopMic(options = {}) {
   state.mic.restarts = 0;
   state.mic.finalWords = [];
   state.mic.interimWords = [];
+  state.mic.committed = null;
+  state.mic.startOffset = 0;
+  state.mic.followAyah = null;
   if (state.mic.restartTimer) {
     clearTimeout(state.mic.restartTimer);
     state.mic.restartTimer = null;
@@ -1635,7 +2185,14 @@ function stopMic(options = {}) {
   }
   elements.micToggle.setAttribute('aria-pressed', 'false');
   elements.micToggle.textContent = '🎤 Mic mode';
-  if (!options.keepStatus) setMicStatus('');
+  if (!options.keepStatus) {
+    setMicStatus('');
+    // Manual stop hides the mistakes panel too; a surah-completing stop
+    // (keepStatus) leaves the final tally on screen. Either way the
+    // re-render below removes the word spans and all mistake styling,
+    // and the next Mic session starts from zero.
+    if (elements.micMistakes) elements.micMistakes.hidden = true;
+  }
   updateHeardLine();
   if (wasOn && elements.ayahList.querySelector('.word')) {
     renderAyahs(); // restore plain Arabic text (removes word spans)
@@ -2009,7 +2566,7 @@ const TOUR_STEPS = [
     view: 'reader',
     target: () => elements.reciterSelect,
     title: 'Choose your reciter',
-    text: 'Pick from 13 reciters — Alafasy, Sheikh Yasser Al-Dosari (full-surah audio), Husary, Minshawi, Abdul Basit and more. Your choice is remembered for next time.'
+    text: 'Pick from 13 reciters — Alafasy, Sheikh Yasser Al-Dosari, Husary, Minshawi, Abdul Basit and more. Your choice is remembered for next time.'
   },
   {
     view: 'reader',
@@ -2021,7 +2578,7 @@ const TOUR_STEPS = [
     view: 'reader',
     target: () => elements.repeatSelect,
     title: 'Repeat for memorization',
-    text: 'Set any ayah — or the whole surah — to repeat up to 100 times. Perfect for memorizing a passage little by little.'
+    text: 'Set any ayah to repeat up to 100 times — or choose a From–To range of ayahs and repeat the whole passage with Play range. Perfect for memorizing little by little.'
   },
   {
     view: 'reader',
@@ -2163,10 +2720,32 @@ function maybeOfferTour() {
   storageSet(TOUR_OFFER_KEY, '1');
   if (tourOfferTimer) clearTimeout(tourOfferTimer);
   tourOfferTimer = setTimeout(() => {
-    if (!tourState.active && elements.accountOverlay.hidden) {
+    if (!tourState.active && elements.accountOverlay.hidden && elements.mushafOverlay.hidden) {
       elements.tourPrompt.hidden = false;
     }
   }, 600);
+}
+
+/* ---------------- Mushaf picker (first visit) ----------------
+   First-entry sequence: Al-Islam MD notice → mushaf picker → tour
+   offer (never stacked). The picker appears only until a mushaf choice
+   is stored; afterwards the toolbar Mushaf menu is the way to change. */
+function mushafChosen() {
+  return MUSHAFS.some((mushaf) => mushaf.id === storageGet(MUSHAF_KEY));
+}
+
+function afterNoticeSequence() {
+  if (!mushafChosen()) {
+    elements.mushafOverlay.hidden = false;
+    return;
+  }
+  maybeOfferTour();
+}
+
+function chooseMushaf(id) {
+  setMushaf(id);
+  elements.mushafOverlay.hidden = true;
+  maybeOfferTour();
 }
 
 /* ---------------- Accounts (Supabase Auth) ----------------
@@ -2527,11 +3106,24 @@ function installEventListeners() {
   });
   elements.translationToggle.addEventListener('change', () => setTranslationVisible(elements.translationToggle.checked));
   elements.playAllButton.addEventListener('click', togglePlayAll);
+  elements.playRangeButton.addEventListener('click', toggleRangePlayback);
   elements.stopAudioButton.addEventListener('click', stopAudio);
   elements.reciterSelect.addEventListener('change', handleReciterChange);
   elements.repeatSelect.addEventListener('change', handleRepeatChange);
+  elements.rangeFrom.addEventListener('change', () => handleRangeChange('from'));
+  elements.rangeTo.addEventListener('change', () => handleRangeChange('to'));
   elements.speedSelect.addEventListener('change', handleSpeedChange);
-  elements.scriptSelect.addEventListener('change', handleScriptChange);
+  elements.mushafSelect.addEventListener('change', handleMushafChange);
+  elements.mushafSkip.addEventListener('click', () => chooseMushaf('regular'));
+  document.querySelectorAll('.mushaf-option').forEach((button) => {
+    button.addEventListener('click', () => chooseMushaf(button.dataset.mushaf));
+  });
+  document.querySelectorAll('.page-prev').forEach((button) => {
+    button.addEventListener('click', () => goToPage(state.pageIndex - 1));
+  });
+  document.querySelectorAll('.page-next').forEach((button) => {
+    button.addEventListener('click', () => goToPage(state.pageIndex + 1));
+  });
   elements.micToggle.addEventListener('click', handleMicToggle);
   elements.tafsirToggle.addEventListener('change', () => setTafsirOn(elements.tafsirToggle.checked));
   elements.tafsirSelect.addEventListener('change', handleTafsirSourceChange);
@@ -2745,8 +3337,8 @@ function init() {
   initAuth();
   // The tour offers itself once, only after the notice has been dismissed
   // (or on later visits, when the notice was seen long ago).
-  document.addEventListener('alquran:notice-dismissed', maybeOfferTour);
-  if (storageGet(NOTICE_KEY) === '1') maybeOfferTour();
+  document.addEventListener('alquran:notice-dismissed', afterNoticeSequence);
+  if (storageGet(NOTICE_KEY) === '1') afterNoticeSequence();
   populateSelects();
   applyFontScale();
   setTranslationVisible(state.translationVisible);

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Manrope:wght@400;500;600;700;800&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=2026.12.08.4">
 </head>
 <body>
   <header class="site-header">
@@ -166,6 +166,13 @@
             <option value="100">100x</option>
           </select>
         </div>
+        <div class="control-group range-controls">
+          <label class="control-label" for="rangeFrom">From ayah</label>
+          <select id="rangeFrom" class="select-control range-select"></select>
+          <label class="control-label" for="rangeTo">To ayah</label>
+          <select id="rangeTo" class="select-control range-select"></select>
+          <button id="playRangeButton" class="button button-quiet" type="button">▶ Play range</button>
+        </div>
         <div class="control-group">
           <label class="control-label" for="speedSelect">Speed</label>
           <select id="speedSelect" class="select-control">
@@ -179,10 +186,11 @@
           </select>
         </div>
         <div class="control-group">
-          <label class="control-label" for="scriptSelect">Script</label>
-          <select id="scriptSelect" class="select-control">
-            <option value="uthmani">Uthmani</option>
-            <option value="indopak">Indo-Pak</option>
+          <label class="control-label" for="mushafSelect">Mushaf</label>
+          <select id="mushafSelect" class="select-control">
+            <option value="regular">Regular</option>
+            <option value="uthmani15">Uthmani — 15-line pages</option>
+            <option value="indopak">Indo-Pak — font view</option>
           </select>
         </div>
         <div class="control-group echo-controls">
@@ -207,12 +215,26 @@
         </div>
         <p id="micStatus" class="mic-status" role="status" aria-live="polite" hidden></p>
         <p id="micHeard" class="mic-heard" dir="auto" hidden></p>
+        <div id="micMistakes" class="mic-mistakes" role="status" aria-live="polite" hidden>
+          <p id="micMistakesTotal" class="mic-mistakes-total"></p>
+          <p id="micMistakesDetail" class="mic-mistakes-detail" dir="auto"></p>
+        </div>
         <p id="tafsirStatus" class="tafsir-status" role="status" aria-live="polite" hidden></p>
       </div>
 
       <div id="readerStatus" class="status-panel" role="status" aria-live="polite" hidden></div>
       <p id="bismillah" class="bismillah" lang="ar" dir="rtl"></p>
+      <div class="page-nav" hidden>
+        <button class="button button-quiet page-prev" type="button">← Previous page</button>
+        <span class="page-label" aria-live="polite"></span>
+        <button class="button button-quiet page-next" type="button">Next page →</button>
+      </div>
       <div id="ayahList" class="ayah-list"></div>
+      <div class="page-nav" hidden>
+        <button class="button button-quiet page-prev" type="button">← Previous page</button>
+        <span class="page-label" aria-live="polite"></span>
+        <button class="button button-quiet page-next" type="button">Next page →</button>
+      </div>
 
       <nav class="reader-toolbar reader-toolbar-bottom" aria-label="Surah navigation">
         <button id="prevSurahBottom" class="button button-quiet" type="button">← Previous surah</button>
@@ -223,7 +245,7 @@
   </main>
 
   <footer class="site-footer">
-    <p>Quran text and recitation are provided through the AlQuran Cloud API. Translation: Sahih International. Tafsir: Ma'arif al-Qur'an (Mufti Muhammad Shafi) and Ibn Kathir, via the Quran.com API. Prayer times by the Aladhan API.</p>
+    <p>Quran text and recitation are provided through the AlQuran Cloud API. Translation: Sahih International. Tafsir: Ma'arif al-Qur'an (Mufti Muhammad Shafi) and Ibn Kathir, via the Quran.com API. Prayer times by the Aladhan API. Ayah-by-ayah recitation by Sheikh Yasser Al-Dosari is provided by <a href="https://everyayah.com" target="_blank" rel="noopener noreferrer">EveryAyah</a>.</p>
   </footer>
 
   <audio id="audioPlayer" preload="none"></audio>
@@ -237,6 +259,29 @@
       <h2 id="noticeTitle">Al-Islam MD</h2>
       <p id="noticeMessage">This Is Al-Islam MD's Personal Web. This Is Not an order from a client. If You'd Like A Website, then contact Us at <a href="https://al-islam-md.netlify.app" target="_blank" rel="noopener noreferrer">https://al-islam-md.netlify.app</a></p>
       <button id="noticeUnderstand" class="button button-gold notice-button" type="button">I Understand</button>
+    </div>
+  </div>
+
+  <div id="mushafOverlay" class="notice-overlay" hidden>
+    <div class="notice-modal mushaf-modal" role="dialog" aria-modal="true" aria-labelledby="mushafTitle">
+      <p class="notice-kicker">First, a quick choice</p>
+      <h2 id="mushafTitle">Choose your Mushaf</h2>
+      <p class="mushaf-intro">Pick how you would like to read. You can change this anytime from the Mushaf menu in the reader.</p>
+      <div class="mushaf-options">
+        <button class="mushaf-option" type="button" data-mushaf="regular">
+          <span class="mushaf-option-title">Regular</span>
+          <span class="mushaf-option-blurb">The familiar scrolling list of ayahs, with translation and audio for each ayah.</span>
+        </button>
+        <button class="mushaf-option" type="button" data-mushaf="uthmani15">
+          <span class="mushaf-option-title">Uthmani — 15-line pages</span>
+          <span class="mushaf-option-blurb">Read page by page like the printed Madani mushaf (604 pages), in the Uthmani script.</span>
+        </button>
+        <button class="mushaf-option" type="button" data-mushaf="indopak">
+          <span class="mushaf-option-title">Indo-Pak</span>
+          <span class="mushaf-option-blurb">Indo-Pak font view — the Nastaliq-style script, as a continuous list.</span>
+        </button>
+      </div>
+      <button id="mushafSkip" class="button button-quiet" type="button">Skip — use Regular</button>
     </div>
   </div>
 
@@ -319,6 +364,6 @@
 
   <noscript><p class="noscript-message">This Quran reader needs JavaScript enabled to load the surahs.</p></noscript>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=2026.12.08.4"></script>
 </body>
 </html>

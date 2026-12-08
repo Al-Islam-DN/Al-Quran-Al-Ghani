@@ -552,8 +552,43 @@ main {
 
 .arabic-text .word { border-radius: 0.35em; padding: 0 0.06em; transition: background 160ms ease, color 160ms ease; }
 .arabic-text .word-matched { color: #ffe9a8; background: rgba(214,183,94,0.22); }
+/* Mic-mode mistakes, declared after .word-matched so they stay visible
+   even on a word that was later matched: missed words rose, wrong words
+   amber, each with a solid underline in the same hue. */
+.arabic-text .word-missed { color: #ffc9d2; background: rgba(224,92,122,0.30); box-shadow: inset 0 -0.13em 0 #e05a78; }
+.arabic-text .word-wrong { color: #ffe3ae; background: rgba(224,168,60,0.34); box-shadow: inset 0 -0.13em 0 #e0a83c; }
 .ayah-card.mic-active { border-color: rgba(53,160,109,0.85); box-shadow: 0 0 0 3px rgba(53,160,109,0.22), 0 16px 44px rgba(0,0,0,0.18); }
 .ayah-card.mic-complete { border-color: rgba(240,212,136,0.78); }
+
+/* --- Mushaf page mode + first-visit picker --- */
+
+.page-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0.9rem 0;
+}
+.page-nav[hidden] { display: none; }
+.page-label { color: var(--gold-bright); font-weight: 700; letter-spacing: 0.04em; }
+
+.mushaf-intro { color: #d9e1d2; line-height: 1.6; }
+.mushaf-options { display: grid; gap: 0.6rem; margin: 1rem 0; text-align: left; }
+.mushaf-option {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+.mushaf-option:hover, .mushaf-option:focus-visible { border-color: rgba(240, 212, 136, 0.65); background: rgba(214, 183, 94, 0.08); }
+.mushaf-option-title { font-weight: 800; color: var(--gold-bright); }
+.mushaf-option-blurb { color: #c3cec4; font-size: 0.92rem; line-height: 1.5; }
 
 /* --- Indo-Pak (Nastaliq) script mode --- */
 
@@ -873,6 +908,25 @@ body.script-indopak .bismillah { line-height: 2.4; }
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
+
+/* --- Mic mistakes panel --- */
+
+.mic-mistakes {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid rgba(224, 92, 122, 0.35);
+  border-radius: 12px;
+  background: rgba(224, 92, 122, 0.06);
+}
+
+.mic-mistakes p { margin: 0; }
+.mic-mistakes-total { color: var(--danger); font-size: 0.9rem; font-weight: 800; }
+.mic-mistakes-detail { color: var(--muted); font-size: 0.95rem; font-weight: 600; line-height: 1.7; overflow-wrap: anywhere; }
+
+/* --- Ayah range selects --- */
+
+.range-controls .range-select { min-width: 4.6rem; max-width: 6.5rem; }
 
 /* --- Prayer times (home) --- */
 

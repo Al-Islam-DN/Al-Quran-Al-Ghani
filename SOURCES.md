@@ -98,3 +98,24 @@ needed — keep the current API and add a translation picker.
   through Web Audio, so Echo falls back to plain playback with a note.
   The site keeps Echo on a separate audio element with
   `crossOrigin="anonymous"` so normal playback is never affected.
+
+## Addendum 2 (Dec 8, later still) — Dosari per-ayah via EveryAyah + mushaf page data
+
+- **Dosari is per-ayah now.** The EveryAyah pattern from section 1 was
+  verified with ranged GETs (not just search results): `001001`,
+  `002255`, `002286`, `036001`, and `114006` under
+  `https://everyayah.com/data/Yasser_Ad-Dussary_128kbps/` all return
+  HTTP 206 with `Content-Type: audio/mpeg`, and a bogus file (`999999`)
+  returns 404. The site synthesizes Dosari's per-ayah URLs from that
+  folder, so he is a full per-ayah reciter. The AlQuran Cloud
+  whole-surah edition is no longer used for him.
+- **Madani page numbers:** `GET /v1/surah/36/quran-uthmani` confirms
+  every ayah carries a `page` field (surah 36 spans pages 440–445 of
+  604). The Uthmani 15-line page mode groups the open surah's ayahs by
+  this field.
+- **Indo-Pak pagination: NOT available.** Quran.com's
+  `/api/v4/quran/verses/indopak` returns `text_indopak` per verse but no
+  page field, and `/api/v4/verses/by_page/{n}` only exposes Madani
+  `page_number`s. With no verified Indo-Pak page data, Indo-Pak ships
+  as the Nastaliq font view (continuous), labeled as such in the
+  picker.
