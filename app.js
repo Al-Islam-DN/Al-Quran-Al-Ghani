@@ -1,5 +1,17 @@
 'use strict';
 
+/* ============================================================================
+   SUPABASE ACCOUNT CONFIG — the public client config for this site's
+   Supabase project (Project URL + public "anon" key; safe for frontend
+   code). Sign-ins are live: the Email provider is enabled with email
+   confirmation on. If either value were emptied, the site would treat
+   accounts as "being set up" instead: the account panel explains that
+   gracefully and the rest of the site works exactly as before (accounts
+   are always optional).
+   ========================================================================== */
+const SUPABASE_URL = 'https://auodhdehdynebmhsmwxe.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF1b2RoZGVoZHluZWJtaHNtd3hlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3NjY0ODYsImV4cCI6MjExMjM0MjQ4Nn0.2XJJwoQyWyTgyUi5xjSMgHw1MFH9DxzKRKVnDV1ZPEU';
+
 const API_BASE = 'https://api.alquran.cloud/v1';
 const QURAN_API_BASE = 'https://api.quran.com/api/v4';
 const BISMILLAH = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
@@ -13,6 +25,7 @@ const SPEED_KEY = 'alquran_speed';
 const SCRIPT_KEY = 'alquran_script';
 const TAFSIR_ON_KEY = 'alquran_tafsir_visible';
 const TAFSIR_ID_KEY = 'alquran_tafsir_id';
+const TOUR_OFFER_KEY = 'alquran_tour_offered';
 
 // Reciters verified live against https://api.alquran.cloud/v1/edition/format/audio
 // AND spot-checked on surahs 1 and 36: every edition below returns a non-empty
@@ -94,6 +107,45 @@ const elements = {
   audioPlayer: document.getElementById('audioPlayer'),
   noticeOverlay: document.getElementById('noticeOverlay'),
   noticeUnderstand: document.getElementById('noticeUnderstand'),
+  tourButton: document.getElementById('tourButton'),
+  tourPrompt: document.getElementById('tourPrompt'),
+  tourPromptStart: document.getElementById('tourPromptStart'),
+  tourPromptDismiss: document.getElementById('tourPromptDismiss'),
+  tourOverlay: document.getElementById('tourOverlay'),
+  tourHighlight: document.getElementById('tourHighlight'),
+  tourCard: document.getElementById('tourCard'),
+  tourStepCount: document.getElementById('tourStepCount'),
+  tourCardTitle: document.getElementById('tourCardTitle'),
+  tourCardText: document.getElementById('tourCardText'),
+  tourBack: document.getElementById('tourBack'),
+  tourNext: document.getElementById('tourNext'),
+  tourSkip: document.getElementById('tourSkip'),
+  accountButton: document.getElementById('accountButton'),
+  accountMenu: document.getElementById('accountMenu'),
+  accountMenuEmail: document.getElementById('accountMenuEmail'),
+  accountDetailsButton: document.getElementById('accountDetailsButton'),
+  signOutButton: document.getElementById('signOutButton'),
+  accountOverlay: document.getElementById('accountOverlay'),
+  accountClose: document.getElementById('accountClose'),
+  accountTitle: document.getElementById('accountTitle'),
+  accountSetup: document.getElementById('accountSetup'),
+  authTabs: document.getElementById('authTabs'),
+  authTabSignIn: document.getElementById('authTabSignIn'),
+  authTabSignUp: document.getElementById('authTabSignUp'),
+  authForm: document.getElementById('authForm'),
+  authEmail: document.getElementById('authEmail'),
+  authPassword: document.getElementById('authPassword'),
+  authPasswordToggle: document.getElementById('authPasswordToggle'),
+  passwordHint: document.getElementById('passwordHint'),
+  authMessage: document.getElementById('authMessage'),
+  authSubmit: document.getElementById('authSubmit'),
+  verifyAlert: document.getElementById('verifyAlert'),
+  verifyEmail: document.getElementById('verifyEmail'),
+  resendButton: document.getElementById('resendButton'),
+  accountDetails: document.getElementById('accountDetails'),
+  accountDetailEmail: document.getElementById('accountDetailEmail'),
+  accountDetailSince: document.getElementById('accountDetailSince'),
+  detailsSignOut: document.getElementById('detailsSignOut'),
   backButtons: [
     document.getElementById('backButton'),
     document.getElementById('backButtonBottom')
@@ -1257,6 +1309,527 @@ function handleTafsirSourceChange() {
   if (state.tafsirOn && state.currentSurah) loadTafsir();
 }
 
+/* ---------------- Guided tour ---------------- */
+
+const tourState = { active: false, index: 0 };
+let tourOfferTimer = null;
+
+// Steps run in order; a step whose element is missing or hidden on the
+// current view is skipped, and reader steps first open a surah.
+const TOUR_STEPS = [
+  {
+    view: 'home',
+    target: () => elements.surahSearch,
+    title: 'Search the surahs',
+    text: 'Find any of the 114 surahs by its number, English name, or meaning — try "Light" or "The Cow".'
+  },
+  {
+    view: 'home',
+    target: () => elements.continueCard,
+    title: 'Continue reading',
+    text: 'The site remembers where you stopped. Your last-read ayah appears here so you can pick up right where you left off.'
+  },
+  {
+    view: 'home',
+    target: () => document.querySelector('.surah-card'),
+    title: 'Open a surah',
+    text: 'Tap any surah card to open it. Let\'s step inside one now — the next stops are in the reader.'
+  },
+  {
+    view: 'reader',
+    target: () => elements.reciterSelect,
+    title: 'Choose your reciter',
+    text: 'Pick from 12 reciters — Alafasy, Husary, Minshawi, Abdul Basit and more. Your choice is remembered for next time.'
+  },
+  {
+    view: 'reader',
+    target: () => elements.playAllButton,
+    title: 'Play all, at your pace',
+    text: 'Play the whole surah with ayah-by-ayah highlighting, and use the Speed control below to slow down to 0.5x or speed up to 2.5x.'
+  },
+  {
+    view: 'reader',
+    target: () => elements.repeatSelect,
+    title: 'Repeat for memorization',
+    text: 'Set any ayah — or the whole surah — to repeat up to 100 times. Perfect for memorizing a passage little by little.'
+  },
+  {
+    view: 'reader',
+    target: () => elements.micToggle,
+    title: 'Mic mode follows your recitation',
+    text: 'Turn on Mic mode and recite aloud: the site listens in your browser, highlights the words as you say them, and moves to the next ayah with you.'
+  },
+  {
+    view: 'reader',
+    target: () => elements.tafsirSelect,
+    title: 'Read the tafsir',
+    text: 'Switch on Tafsir to read commentary under each ayah, including Ma\'arif al-Qur\'an by Mufti Muhammad Shafi and Ibn Kathir in English, Urdu, and Arabic.'
+  },
+  {
+    view: 'any',
+    target: () => document.querySelector('.made-by-badge'),
+    title: 'Made By Al-Islam MD',
+    text: 'This badge sits on every page. Hover over it any time to read the Al-Islam MD notice again. That\'s the tour — enjoy reading!'
+  }
+];
+
+function isElementShown(el) {
+  let node = el;
+  while (node && node !== document.body) {
+    if (node.hidden) return false;
+    if (node.style && node.style.display === 'none') return false;
+    node = node.parentElement;
+  }
+  return Boolean(el);
+}
+
+async function tourPrepareView(view) {
+  if (view === 'home') {
+    if (!elements.readerView.hidden) showHome();
+    return true;
+  }
+  if (view === 'reader') {
+    if (!elements.readerView.hidden) return true;
+    if (!state.surahs.length) return false;
+    const saved = getLastRead();
+    const number = saved && state.surahs.some((surah) => surah.number === saved.surah) ? saved.surah : 1;
+    await openSurah(number, saved && saved.surah === number ? saved.ayah : null);
+    return true;
+  }
+  return true;
+}
+
+function tourPosition(el) {
+  const rect = el.getBoundingClientRect();
+  const pad = 6;
+  const highlight = elements.tourHighlight;
+  highlight.style.left = `${Math.max(0, rect.left - pad)}px`;
+  highlight.style.top = `${Math.max(0, rect.top - pad)}px`;
+  highlight.style.width = `${Math.max(0, rect.width + pad * 2)}px`;
+  highlight.style.height = `${Math.max(0, rect.height + pad * 2)}px`;
+
+  const card = elements.tourCard;
+  const cardWidth = Math.min(352, window.innerWidth - 32);
+  const cardHeight = card.offsetHeight || 210;
+  let left = Math.min(Math.max(16, rect.left), Math.max(16, window.innerWidth - cardWidth - 16));
+  let top = rect.bottom + pad + 14;
+  if (top + cardHeight > window.innerHeight - 12) {
+    top = Math.max(12, rect.top - pad - 14 - cardHeight);
+  }
+  card.style.left = `${left}px`;
+  card.style.top = `${top}px`;
+}
+
+function tourRenderStep(el, step) {
+  elements.tourStepCount.textContent = `Step ${tourState.index + 1} of ${TOUR_STEPS.length}`;
+  elements.tourCardTitle.textContent = step.title;
+  elements.tourCardText.textContent = step.text;
+  elements.tourBack.disabled = tourState.index <= 0;
+  elements.tourNext.textContent = tourState.index >= TOUR_STEPS.length - 1 ? 'Finish' : 'Next';
+  try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (error) { /* not scrollable here */ }
+  tourPosition(el);
+  // Re-position once smooth scrolling settles.
+  setTimeout(() => { if (tourState.active) tourPosition(el); }, 280);
+}
+
+async function tourShowStep(index, direction = 1) {
+  let i = index;
+  while (tourState.active && i >= 0 && i < TOUR_STEPS.length) {
+    const step = TOUR_STEPS[i];
+    await tourPrepareView(step.view);
+    if (!tourState.active) return;
+    const el = step.target();
+    if (el && isElementShown(el)) {
+      tourState.index = i;
+      tourRenderStep(el, step);
+      return;
+    }
+    i += direction;
+  }
+  if (tourState.active) endTour();
+}
+
+function tourReposition() {
+  if (!tourState.active) return;
+  const step = TOUR_STEPS[tourState.index];
+  if (!step) return;
+  const el = step.target();
+  if (el) tourPosition(el);
+}
+
+function tourKeydown(event) {
+  if (event.key === 'Escape') endTour();
+}
+
+function startTour() {
+  hideTourPrompt();
+  if (tourState.active) return;
+  tourState.active = true;
+  tourState.index = 0;
+  elements.tourOverlay.hidden = false;
+  document.addEventListener('keydown', tourKeydown, true);
+  window.addEventListener('resize', tourReposition);
+  window.addEventListener('scroll', tourReposition, true);
+  tourShowStep(0, 1);
+}
+
+function endTour() {
+  if (!tourState.active) return;
+  tourState.active = false;
+  elements.tourOverlay.hidden = true;
+  document.removeEventListener('keydown', tourKeydown, true);
+  window.removeEventListener('resize', tourReposition);
+  window.removeEventListener('scroll', tourReposition, true);
+}
+
+function hideTourPrompt() {
+  elements.tourPrompt.hidden = true;
+}
+
+// Offered once, and only once the Al-Islam MD notice is out of the way —
+// the flag is stored when the prompt is shown so it never nags again.
+function maybeOfferTour() {
+  if (storageGet(TOUR_OFFER_KEY) === '1' || tourState.active) return;
+  storageSet(TOUR_OFFER_KEY, '1');
+  if (tourOfferTimer) clearTimeout(tourOfferTimer);
+  tourOfferTimer = setTimeout(() => {
+    if (!tourState.active && elements.accountOverlay.hidden) {
+      elements.tourPrompt.hidden = false;
+    }
+  }, 600);
+}
+
+/* ---------------- Accounts (Supabase Auth) ----------------
+   Optional accounts: email + password sign-in with email confirmation.
+   Subscriptions come later — the account menu only carries a disabled
+   "Premium — coming soon" placeholder for now. Nothing on the site is
+   locked behind an account. */
+
+const authState = {
+  client: null,
+  configured: false,
+  user: null,
+  mode: 'signin',
+  pendingEmail: '',
+  resendTimer: null,
+  resendSeconds: 0
+};
+
+function authRedirectUrl() {
+  return window.location.href.split(/[?#]/)[0];
+}
+
+function cleanAuthUrl() {
+  try {
+    const url = new URL(window.location.href);
+    let changed = false;
+    ['code', 'error', 'error_code', 'error_description'].forEach((param) => {
+      if (url.searchParams.has(param)) {
+        url.searchParams.delete(param);
+        changed = true;
+      }
+    });
+    if (url.hash && /access_token|refresh_token|error/.test(url.hash)) {
+      url.hash = '';
+      changed = true;
+    }
+    if (changed) window.history.replaceState({}, document.title, url.toString());
+  } catch (error) {
+    // A URL we cannot parse needs no cleaning.
+  }
+}
+
+function readAuthErrorFromUrl() {
+  try {
+    const search = new URLSearchParams(window.location.search);
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    return search.get('error_description') || hash.get('error_description') || '';
+  } catch (error) {
+    return '';
+  }
+}
+
+function renderAuthUi() {
+  const user = authState.user;
+  if (user) {
+    elements.accountButton.textContent = user.email || 'Account';
+    elements.accountMenuEmail.textContent = user.email || '';
+  } else {
+    elements.accountButton.textContent = 'Sign in';
+    closeAccountMenu();
+  }
+}
+
+function closeAccountMenu() {
+  elements.accountMenu.hidden = true;
+  elements.accountButton.setAttribute('aria-expanded', 'false');
+}
+
+function handleAccountButton() {
+  if (!authState.user) {
+    openAccountModal('signin');
+    return;
+  }
+  const willOpen = elements.accountMenu.hidden;
+  elements.accountMenu.hidden = !willOpen;
+  elements.accountButton.setAttribute('aria-expanded', String(willOpen));
+}
+
+function setAuthMessage(message, options = {}) {
+  elements.authMessage.textContent = message || '';
+  elements.authMessage.classList.toggle('error', Boolean(options.error));
+  elements.authMessage.hidden = !message;
+}
+
+function showAuthForm(mode) {
+  authState.mode = mode;
+  elements.accountTitle.textContent = mode === 'signup' ? 'Create account' : 'Sign in';
+  elements.accountSetup.hidden = true;
+  elements.authTabs.hidden = false;
+  elements.authForm.hidden = false;
+  elements.accountDetails.hidden = true;
+  elements.verifyAlert.hidden = true;
+  setAuthMessage('');
+  elements.authTabSignIn.classList.toggle('is-active', mode === 'signin');
+  elements.authTabSignUp.classList.toggle('is-active', mode === 'signup');
+  elements.authTabSignIn.setAttribute('aria-selected', String(mode === 'signin'));
+  elements.authTabSignUp.setAttribute('aria-selected', String(mode === 'signup'));
+  elements.authSubmit.textContent = mode === 'signup' ? 'Create account' : 'Sign in';
+  elements.authPassword.setAttribute('autocomplete', mode === 'signup' ? 'new-password' : 'current-password');
+  updatePasswordHint();
+}
+
+function showAccountDetails() {
+  const user = authState.user;
+  if (!user) {
+    showAuthForm('signin');
+    return;
+  }
+  elements.accountTitle.textContent = 'Your account';
+  elements.accountSetup.hidden = true;
+  elements.authTabs.hidden = true;
+  elements.authForm.hidden = true;
+  elements.verifyAlert.hidden = true;
+  elements.accountDetails.hidden = false;
+  elements.accountDetailEmail.textContent = user.email || '';
+  elements.accountDetailSince.textContent = formatMemberSince(user);
+}
+
+function formatMemberSince(user) {
+  if (!user || !user.created_at) return '—';
+  const date = new Date(user.created_at);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+}
+
+function openAccountModal(mode = 'signin') {
+  closeAccountMenu();
+  hideTourPrompt();
+  elements.accountOverlay.hidden = false;
+  if (!authState.configured) {
+    elements.accountTitle.textContent = 'Accounts coming soon';
+    elements.accountSetup.hidden = false;
+    elements.authTabs.hidden = true;
+    elements.authForm.hidden = true;
+    elements.verifyAlert.hidden = true;
+    elements.accountDetails.hidden = true;
+    return;
+  }
+  if (authState.user && mode === 'account') {
+    showAccountDetails();
+    return;
+  }
+  showAuthForm(mode === 'signup' ? 'signup' : 'signin');
+}
+
+function closeAccountModal() {
+  elements.accountOverlay.hidden = true;
+}
+
+function showVerifyAlert(email) {
+  authState.pendingEmail = email;
+  elements.verifyEmail.textContent = email;
+  elements.verifyAlert.hidden = false;
+}
+
+function updateResendButton() {
+  if (authState.resendSeconds > 0) {
+    elements.resendButton.disabled = true;
+    elements.resendButton.textContent = `Resend confirmation email (${authState.resendSeconds}s)`;
+  } else {
+    elements.resendButton.disabled = false;
+    elements.resendButton.textContent = 'Resend confirmation email';
+  }
+}
+
+function startResendCooldown() {
+  authState.resendSeconds = 30;
+  updateResendButton();
+  if (authState.resendTimer) clearInterval(authState.resendTimer);
+  authState.resendTimer = setInterval(() => {
+    authState.resendSeconds -= 1;
+    if (authState.resendSeconds <= 0) {
+      authState.resendSeconds = 0;
+      clearInterval(authState.resendTimer);
+      authState.resendTimer = null;
+    }
+    updateResendButton();
+  }, 1000);
+}
+
+async function handleResend() {
+  if (!authState.client || !authState.pendingEmail || authState.resendSeconds > 0) return;
+  elements.resendButton.disabled = true;
+  try {
+    const { error } = await authState.client.auth.resend({
+      type: 'signup',
+      email: authState.pendingEmail,
+      options: { emailRedirectTo: authRedirectUrl() }
+    });
+    if (error) throw error;
+    setAuthMessage(`Another confirmation email is on its way to ${authState.pendingEmail}.`);
+  } catch (error) {
+    setAuthMessage(friendlyAuthError(error), { error: true });
+  }
+  startResendCooldown();
+}
+
+function friendlyAuthError(error) {
+  return (error && error.message) || 'Something went wrong. Please try again.';
+}
+
+function isUnconfirmedError(error) {
+  const message = (error && error.message) || '';
+  return /email not confirmed/i.test(message) || Boolean(error && error.code === 'email_not_confirmed');
+}
+
+async function handleAuthSubmit(event) {
+  event.preventDefault();
+  if (!authState.client) return;
+  const email = elements.authEmail.value.trim();
+  const password = elements.authPassword.value;
+  if (!email || !password) {
+    setAuthMessage('Please enter your email and password.', { error: true });
+    return;
+  }
+
+  elements.authSubmit.disabled = true;
+  setAuthMessage('');
+  try {
+    if (authState.mode === 'signup') {
+      const { data, error } = await authState.client.auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: authRedirectUrl() }
+      });
+      if (error) throw error;
+      if (data && data.session) {
+        // Confirmation off or already confirmed: signed in straight away.
+        closeAccountModal();
+      } else {
+        // Email confirmation is on: no session until the link is clicked.
+        showVerifyAlert(email);
+      }
+    } else {
+      const { error } = await authState.client.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      closeAccountModal();
+    }
+  } catch (error) {
+    if (isUnconfirmedError(error)) {
+      showVerifyAlert(email);
+      setAuthMessage('This email is not confirmed yet. Please click the confirmation link in your inbox first, then sign in.', { error: true });
+    } else {
+      setAuthMessage(friendlyAuthError(error), { error: true });
+    }
+  } finally {
+    elements.authSubmit.disabled = false;
+  }
+}
+
+async function handleSignOut() {
+  closeAccountMenu();
+  closeAccountModal();
+  if (authState.client) {
+    try {
+      await authState.client.auth.signOut();
+    } catch (error) {
+      // The local session is dropped either way.
+    }
+  }
+  authState.user = null;
+  renderAuthUi();
+}
+
+function passwordStrengthLabel(password) {
+  let score = 0;
+  if (password.length >= 8) score += 1;
+  if (password.length >= 12) score += 1;
+  if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
+  if (/\d/.test(password)) score += 1;
+  if (/[^A-Za-z0-9]/.test(password)) score += 1;
+  return ['Very weak', 'Weak', 'Fair', 'Good', 'Strong'][Math.min(score, 4)];
+}
+
+function updatePasswordHint() {
+  if (authState.mode !== 'signup') {
+    elements.passwordHint.hidden = true;
+    return;
+  }
+  const password = elements.authPassword.value;
+  elements.passwordHint.hidden = false;
+  if (!password) {
+    elements.passwordHint.textContent = 'Use at least 8 characters with a mix of letters, numbers, and symbols.';
+    return;
+  }
+  elements.passwordHint.replaceChildren();
+  const label = document.createTextNode('Password strength: ');
+  const value = document.createElement('strong');
+  value.textContent = passwordStrengthLabel(password);
+  const tip = document.createTextNode(' — a longer password with numbers and symbols is stronger.');
+  elements.passwordHint.append(label, value, tip);
+}
+
+function initAuth() {
+  try {
+    if (SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase && typeof window.supabase.createClient === 'function') {
+      authState.client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true }
+      });
+      authState.configured = true;
+    }
+  } catch (error) {
+    authState.client = null;
+    authState.configured = false;
+  }
+
+  renderAuthUi();
+  if (!authState.client) return;
+
+  // PKCE callback: supabase-js exchanges the ?code= from the confirmation
+  // link while the session loads; afterwards the URL is cleaned up.
+  authState.client.auth.getSession()
+    .then(({ data }) => {
+      authState.user = data && data.session ? data.session.user : null;
+      renderAuthUi();
+      cleanAuthUrl();
+    })
+    .catch(() => cleanAuthUrl());
+
+  authState.client.auth.onAuthStateChange((_event, session) => {
+    authState.user = session ? session.user : null;
+    renderAuthUi();
+    if (session) cleanAuthUrl();
+  });
+
+  const authError = readAuthErrorFromUrl();
+  if (authError) {
+    openAccountModal('signin');
+    setAuthMessage(authError, { error: true });
+    cleanAuthUrl();
+  }
+}
+
 /* ---------------- Events, notice, init ---------------- */
 
 function installEventListeners() {
@@ -1303,6 +1876,49 @@ function installEventListeners() {
       elements.audioStatus.textContent = 'This ayah audio could not be loaded.';
     }
   });
+
+  // Guided tour
+  elements.tourButton.addEventListener('click', startTour);
+  elements.tourPromptStart.addEventListener('click', startTour);
+  elements.tourPromptDismiss.addEventListener('click', hideTourPrompt);
+  elements.tourNext.addEventListener('click', () => {
+    if (tourState.index >= TOUR_STEPS.length - 1) {
+      endTour();
+    } else {
+      tourShowStep(tourState.index + 1, 1);
+    }
+  });
+  elements.tourBack.addEventListener('click', () => tourShowStep(tourState.index - 1, -1));
+  elements.tourSkip.addEventListener('click', endTour);
+
+  // Accounts
+  elements.accountButton.addEventListener('click', handleAccountButton);
+  elements.accountDetailsButton.addEventListener('click', () => openAccountModal('account'));
+  elements.signOutButton.addEventListener('click', handleSignOut);
+  elements.detailsSignOut.addEventListener('click', handleSignOut);
+  elements.accountClose.addEventListener('click', closeAccountModal);
+  elements.accountOverlay.addEventListener('click', (event) => {
+    if (event.target === elements.accountOverlay) closeAccountModal();
+  });
+  elements.authTabSignIn.addEventListener('click', () => showAuthForm('signin'));
+  elements.authTabSignUp.addEventListener('click', () => showAuthForm('signup'));
+  elements.authForm.addEventListener('submit', handleAuthSubmit);
+  elements.authPasswordToggle.addEventListener('click', () => {
+    const showing = elements.authPassword.type === 'text';
+    elements.authPassword.type = showing ? 'password' : 'text';
+    elements.authPasswordToggle.textContent = showing ? 'Show' : 'Hide';
+    elements.authPasswordToggle.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+  });
+  elements.authPassword.addEventListener('input', updatePasswordHint);
+  elements.resendButton.addEventListener('click', handleResend);
+  document.addEventListener('click', (event) => {
+    if (!elements.accountMenu.hidden && event.target instanceof Element && !event.target.closest('.account-area')) {
+      closeAccountMenu();
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !elements.accountOverlay.hidden) closeAccountModal();
+  });
 }
 
 function initNotice() {
@@ -1323,6 +1939,9 @@ function initNotice() {
     noticeOpen = false;
     elements.noticeOverlay.hidden = true;
     removeNoticeListeners();
+    // Let the tour offer follow the notice (it only ever appears once the
+    // notice is gone, so the two are never stacked on top of each other).
+    document.dispatchEvent(new CustomEvent('alquran:notice-dismissed'));
   }
 
   function isNoticeDismissAction(event) {
@@ -1432,6 +2051,11 @@ function populateSelects() {
 function init() {
   initNotice();
   installEventListeners();
+  initAuth();
+  // The tour offers itself once, only after the notice has been dismissed
+  // (or on later visits, when the notice was seen long ago).
+  document.addEventListener('alquran:notice-dismissed', maybeOfferTour);
+  if (storageGet(NOTICE_KEY) === '1') maybeOfferTour();
   populateSelects();
   applyFontScale();
   setTranslationVisible(state.translationVisible);

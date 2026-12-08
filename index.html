@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Read, listen, and reflect on the Noble Quran.">
-  <title>Al-Quran — Read, Listen, Reflect</title>
+  <title>Al-Quran Al Ghani — Read, Listen, Reflect</title>
+  <link rel="icon" type="image/webp" href="logo.webp">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Manrope:wght@400;500;600;700;800&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
@@ -13,13 +14,24 @@
 <body>
   <header class="site-header">
     <button class="brand" id="brandButton" type="button" aria-label="Go to the surah index">
-      <span class="brand-mark" lang="ar" dir="rtl">ٱقْرَأْ</span>
+      <span class="brand-mark"><img class="brand-logo" src="logo.webp" alt="" width="52" height="52"></span>
       <span>
-        <span class="brand-name">Al-Quran</span>
+        <span class="brand-name">Al-Quran Al Ghani</span>
         <span class="brand-subtitle">The Noble Quran</span>
       </span>
     </button>
-    <div class="header-note" id="headerNote">Arabic · Sahih International · Alafasy recitation</div>
+    <div class="header-actions">
+      <span class="header-note" id="headerNote">Arabic · Sahih International · Alafasy recitation</span>
+      <div class="account-area">
+        <button id="accountButton" class="button button-quiet account-button" type="button" aria-haspopup="true" aria-expanded="false">Sign in</button>
+        <div id="accountMenu" class="account-menu" hidden>
+          <p id="accountMenuEmail" class="account-menu-email"></p>
+          <button id="accountDetailsButton" class="account-menu-item" type="button">Account</button>
+          <button class="account-menu-item account-menu-premium" type="button" disabled aria-disabled="true">Premium — coming soon</button>
+          <button id="signOutButton" class="account-menu-item" type="button">Sign out</button>
+        </div>
+      </div>
+    </div>
   </header>
 
   <main>
@@ -27,12 +39,16 @@
       <div class="hero">
         <div class="hero-ornament" lang="ar" dir="rtl" aria-hidden="true">ٱلْقُرْآن</div>
         <p class="eyebrow">The Noble Quran</p>
-        <h1 id="pageTitle">Al-Quran</h1>
-        <p class="tagline">Read, listen, and reflect on the Noble Quran</p>
+        <img class="hero-logo" src="logo.webp" alt="Al-Quran Al Ghani logo" width="120" height="120">
+        <h1 id="pageTitle">Al-Quran Al Ghani</h1>
+        <p class="tagline">Read, listen, and reflect on the Noble Quran.</p>
         <div class="search-wrap">
           <label class="sr-only" for="surahSearch">Search surahs</label>
           <span class="search-icon" aria-hidden="true">⌕</span>
           <input id="surahSearch" type="search" placeholder="Search by number, name, or meaning…" autocomplete="off">
+        </div>
+        <div class="hero-actions">
+          <button id="tourButton" class="button button-quiet" type="button">✦ Take a tour</button>
         </div>
       </div>
 
@@ -178,7 +194,85 @@
     </div>
   </div>
 
+  <div id="accountOverlay" class="account-overlay" hidden>
+    <div class="account-modal" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
+      <button id="accountClose" class="account-close" type="button" aria-label="Close account panel">×</button>
+      <p class="notice-kicker">Your account</p>
+      <h2 id="accountTitle">Sign in</h2>
+      <p class="account-optional-note">Accounts are optional — Al-Quran Al Ghani works fully without signing in.</p>
+
+      <div id="accountSetup" class="account-setup" hidden>
+        <p>Accounts are being set up — sign-in will be available soon. In the meantime, everything on Al-Quran Al Ghani stays free to read and listen to without an account.</p>
+      </div>
+
+      <div id="authTabs" class="auth-tabs" role="tablist" aria-label="Sign in or create an account">
+        <button id="authTabSignIn" class="auth-tab is-active" type="button" role="tab" aria-selected="true">Sign in</button>
+        <button id="authTabSignUp" class="auth-tab" type="button" role="tab" aria-selected="false">Create account</button>
+      </div>
+
+      <form id="authForm" novalidate>
+        <label class="auth-field">
+          <span>Email</span>
+          <input id="authEmail" type="email" autocomplete="email" required placeholder="you@example.com">
+        </label>
+        <label class="auth-field">
+          <span>Password</span>
+          <span class="password-wrap">
+            <input id="authPassword" type="password" autocomplete="current-password" required placeholder="Your password">
+            <button id="authPasswordToggle" class="password-toggle" type="button" aria-label="Show password">Show</button>
+          </span>
+        </label>
+        <p id="passwordHint" class="password-hint" hidden></p>
+        <p id="authMessage" class="auth-message" role="status" aria-live="polite" hidden></p>
+        <button id="authSubmit" class="button button-gold auth-submit" type="submit">Sign in</button>
+      </form>
+
+      <div id="verifyAlert" class="verify-alert" hidden>
+        <h3>Check your email</h3>
+        <p>We sent a confirmation link to <strong id="verifyEmail"></strong>.</p>
+        <ol>
+          <li>Check your inbox for an email from <strong>Supabase Auth</strong> (noreply@mail.app.supabase.io) and click the confirmation link.</li>
+          <li>If you don't see it, check your spam or junk folder.</li>
+          <li>Come back here and sign in.</li>
+        </ol>
+        <button id="resendButton" class="button button-quiet" type="button">Resend confirmation email</button>
+      </div>
+
+      <div id="accountDetails" class="account-details" hidden>
+        <p class="account-detail-row"><span class="account-detail-label">Email</span><span id="accountDetailEmail"></span></p>
+        <p class="account-detail-row"><span class="account-detail-label">Member since</span><span id="accountDetailSince"></span></p>
+        <p class="account-premium-note">Premium subscriptions are coming soon.</p>
+        <button id="detailsSignOut" class="button button-quiet" type="button">Sign out</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tourPrompt" class="tour-prompt" hidden>
+    <p><strong>New here?</strong> Take a quick tour of the reader's best features.</p>
+    <div class="tour-prompt-actions">
+      <button id="tourPromptStart" class="button button-gold" type="button">Start tour</button>
+      <button id="tourPromptDismiss" class="button button-quiet" type="button">No thanks</button>
+    </div>
+  </div>
+
+  <div id="tourOverlay" class="tour-overlay" hidden>
+    <div id="tourHighlight" class="tour-highlight" aria-hidden="true"></div>
+    <div id="tourCard" class="tour-card" role="dialog" aria-modal="false" aria-labelledby="tourCardTitle">
+      <p id="tourStepCount" class="tour-step-count"></p>
+      <h3 id="tourCardTitle"></h3>
+      <p id="tourCardText"></p>
+      <div class="tour-card-actions">
+        <button id="tourSkip" class="button button-quiet" type="button">Skip tour</button>
+        <span class="tour-card-nav">
+          <button id="tourBack" class="button button-quiet" type="button">Back</button>
+          <button id="tourNext" class="button button-gold" type="button">Next</button>
+        </span>
+      </div>
+    </div>
+  </div>
+
   <noscript><p class="noscript-message">This Quran reader needs JavaScript enabled to load the surahs.</p></noscript>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="app.js"></script>
 </body>
 </html>

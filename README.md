@@ -1,4 +1,6 @@
-# Al-Quran Website
+# Al-Quran Al Ghani
+
+Read, listen, and reflect on the Noble Quran.
 
 A dependency-free Quran reading, listening, and memorization website built with plain HTML, CSS, and JavaScript.
 
@@ -27,6 +29,8 @@ An internet connection is required because Quran text, translation, recitation a
 - **Script toggle**: Uthmani (Amiri Quran font) or Indo-Pak style (Noto Nastaliq Urdu font)
 - Adjustable Arabic text size, translation show/hide, last-read bookmark + Continue Reading
 - Fixed "Made By Al-Islam MD" badge (bottom-right); hovering it re-shows the one-time visitor notice
+- **Guided tour**: a "Take a tour" button on the home page walks through search, Continue Reading, the reciter picker, Play all + speed, repeat, Mic mode, Tafsir, and the badge. First-time visitors are offered the tour once, right after the Al-Islam MD notice is dismissed
+- **Optional accounts** (Supabase Auth): email + password sign-in with email confirmation, a verification alert with resend, and an account panel. Subscriptions are not built yet — the account menu carries a disabled "Premium — coming soon" placeholder. Nothing on the site is locked behind an account
 - Responsive dark emerald-and-gold design
 
 ## Notes & limitations
@@ -40,5 +44,18 @@ An internet connection is required because Quran text, translation, recitation a
 
 - AlQuran Cloud API (free, no key): surah index, `quran-uthmani` text, `en.sahih` translation, per-ayah audio editions
 - Quran.com API v4 (free, no key): tafsir resources and per-chapter tafsir content
+- Supabase (optional, accounts only): loaded from CDN; see below
 
-No build step or API key is required.
+No build step is required.
+
+## Accounts setup
+
+Sign-ins run on Supabase Auth and are **live**: the two marked constants at the very top of `app.js` hold this site's Supabase project URL and public anon key, and the project has the Email provider enabled with "Confirm email" turned on — so creating an account sends a confirmation email, and the site shows its verification alert (with resend) until the link is clicked.
+
+To point the site at a different Supabase project instead:
+
+1. Create a project at [supabase.com](https://supabase.com) and enable the Email provider with "Confirm email" turned on.
+2. Add this site's URL to the project's Auth redirect URLs.
+3. Replace the `SUPABASE_URL` and `SUPABASE_ANON_KEY` constants at the top of `app.js` with the new project's URL and public anon key.
+
+If either constant is emptied, the account panel simply explains that accounts are being set up, and the rest of the site works as normal.
