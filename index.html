@@ -61,6 +61,41 @@
         <button id="continueButton" class="button button-gold" type="button">Continue</button>
       </section>
 
+      <section id="prayerSection" class="prayer-section" aria-labelledby="prayerTitle">
+        <div class="section-heading prayer-heading">
+          <div>
+            <p class="section-kicker">Prayer Times</p>
+            <h2 id="prayerTitle">Today's prayers</h2>
+          </div>
+          <p class="prayer-dates">
+            <span id="prayerHijri"></span>
+            <span id="prayerGregorian"></span>
+          </p>
+        </div>
+        <div id="prayerNext" class="prayer-next" hidden>
+          <span id="prayerNextLabel"></span>
+          <span id="prayerCountdown" class="prayer-countdown" aria-label="Time until the next prayer"></span>
+        </div>
+        <div id="prayerGrid" class="prayer-grid"></div>
+        <p id="prayerQibla" class="prayer-qibla" hidden></p>
+        <div class="prayer-controls">
+          <button id="prayerLocate" class="button button-quiet" type="button">📍 Use my location</button>
+          <form id="prayerCityForm" class="prayer-city-form">
+            <label class="sr-only" for="prayerCity">City</label>
+            <input id="prayerCity" type="text" placeholder="City" autocomplete="address-level2">
+            <label class="sr-only" for="prayerCountry">Country</label>
+            <input id="prayerCountry" type="text" placeholder="Country" autocomplete="country-name">
+            <button class="button button-quiet" type="submit">Set city</button>
+          </form>
+          <div class="control-group">
+            <label class="control-label" for="prayerMethod">Method</label>
+            <select id="prayerMethod" class="select-control"></select>
+          </div>
+        </div>
+        <p id="prayerLocationLabel" class="prayer-location-label"></p>
+        <p id="prayerStatus" class="prayer-status" role="status" aria-live="polite"></p>
+      </section>
+
       <div id="homeStatus" class="status-panel" role="status" aria-live="polite">
         <div class="loading-line"></div>
         <p>Loading the 114 surahs…</p>
@@ -150,6 +185,15 @@
             <option value="indopak">Indo-Pak</option>
           </select>
         </div>
+        <div class="control-group echo-controls">
+          <label class="toggle-control" for="echoToggle">
+            <input id="echoToggle" type="checkbox">
+            <span>Echo · Masjid al-Haram</span>
+          </label>
+          <input id="echoLevel" class="echo-slider" type="range" min="0" max="100" step="1" value="35" aria-label="Echo level">
+          <span id="echoLevelValue" class="echo-level-value">35%</span>
+          <p id="echoNote" class="echo-note" hidden></p>
+        </div>
         <div class="control-group mic-controls">
           <button id="micToggle" class="button button-quiet" type="button" aria-pressed="false">🎤 Mic mode</button>
           <span class="mic-privacy">Voice is processed in your browser only — nothing is recorded or sent anywhere.</span>
@@ -162,6 +206,7 @@
           <select id="tafsirSelect" class="select-control" aria-label="Tafsir source"></select>
         </div>
         <p id="micStatus" class="mic-status" role="status" aria-live="polite" hidden></p>
+        <p id="micHeard" class="mic-heard" dir="auto" hidden></p>
         <p id="tafsirStatus" class="tafsir-status" role="status" aria-live="polite" hidden></p>
       </div>
 
@@ -178,10 +223,11 @@
   </main>
 
   <footer class="site-footer">
-    <p>Quran text and recitation are provided through the AlQuran Cloud API. Translation: Sahih International. Tafsir: Ma'arif al-Qur'an (Mufti Muhammad Shafi) and Ibn Kathir, via the Quran.com API.</p>
+    <p>Quran text and recitation are provided through the AlQuran Cloud API. Translation: Sahih International. Tafsir: Ma'arif al-Qur'an (Mufti Muhammad Shafi) and Ibn Kathir, via the Quran.com API. Prayer times by the Aladhan API.</p>
   </footer>
 
   <audio id="audioPlayer" preload="none"></audio>
+  <audio id="echoPlayer" preload="none"></audio>
 
   <a class="made-by-badge" href="https://al-islam-md.netlify.app" target="_blank" rel="noopener noreferrer">Made By Al-Islam MD</a>
 

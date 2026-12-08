@@ -14,6 +14,7 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 
 const API_BASE = 'https://api.alquran.cloud/v1';
 const QURAN_API_BASE = 'https://api.quran.com/api/v4';
+const ALADHAN_BASE = 'https://api.aladhan.com/v1';
 const BISMILLAH = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
 const NOTICE_KEY = 'alislammd_notice_seen';
 const LAST_READ_KEY = 'alquran_last_read';
@@ -26,15 +27,23 @@ const SCRIPT_KEY = 'alquran_script';
 const TAFSIR_ON_KEY = 'alquran_tafsir_visible';
 const TAFSIR_ID_KEY = 'alquran_tafsir_id';
 const TOUR_OFFER_KEY = 'alquran_tour_offered';
+const ECHO_ON_KEY = 'alquran_echo_on';
+const ECHO_LEVEL_KEY = 'alquran_echo_level';
+const PRAYER_METHOD_KEY = 'alquran_prayer_method';
+const PRAYER_LOCATION_KEY = 'alquran_prayer_location';
 
 // Reciters verified live against https://api.alquran.cloud/v1/edition/format/audio
-// AND spot-checked on surahs 1 and 36: every edition below returns a non-empty
-// per-ayah audio URL for every ayah. (Yasser ad-Dossari's edition
-// "ar.yasseraldossari" exists in the API but is surah-by-surah only — its
-// surah responses contain no per-ayah audio — so it cannot power per-ayah
-// playback or repeat and is not offered.)
+// AND spot-checked on surahs 1 and 36: every per-ayah edition below returns a
+// non-empty per-ayah audio URL for every ayah. Sheikh Yasser Al-Dosari's
+// edition "ar.yasseraldossari" is surah-by-surah only: its edition object
+// carries one whole-surah file in `audio` (verified live — surah 1 returns
+// https://cdn.islamic.network/quran/audio-surah/128/ar.yasseraldossari/1.mp3,
+// HTTP 200, audio/mpeg) and its ayahs carry no per-ayah audio, so he is
+// offered as a full-surah reciter (surahFile: true): Play all plays the
+// single file and per-ayah buttons are disabled while he is selected.
 const RECITERS = [
   { id: 'ar.alafasy', name: 'Mishary Rashid Alafasy' },
+  { id: 'ar.yasseraldossari', name: 'Sheikh Yasser Al-Dosari', surahFile: true, note: 'full-surah audio' },
   { id: 'ar.husary', name: 'Mahmoud Khalil Al-Husary' },
   { id: 'ar.minshawi', name: 'Mohamed Siddiq El-Minshawi' },
   { id: 'ar.abdulbasitmurattal', name: 'Abdul Basit' },
@@ -67,6 +76,21 @@ const TAFSIRS = [
 // "Indo-Pak" mode switches the Arabic typeface to Noto Nastaliq Urdu.
 const TEXT_EDITION_BY_SCRIPT = { uthmani: 'quran-uthmani', indopak: 'quran-uthmani' };
 
+// Prayer times come from the Aladhan API (free, no key). Method ids follow
+// Aladhan's calculation-method numbering.
+const PRAYER_METHODS = [
+  { id: 2, label: 'ISNA — North America' },
+  { id: 3, label: 'Muslim World League' },
+  { id: 5, label: 'Egyptian General Authority' },
+  { id: 4, label: 'Makkah — Umm al-Qura' },
+  { id: 1, label: 'Karachi' }
+];
+const PRAYER_NAMES = ['Fajr', 'Sunrise', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+const KAABA = { lat: 21.4225, lng: 39.8262 };
+
+// Playback-queue sentinel for a whole-surah file (full-surah reciters).
+const SURAH_ENTRY = -1;
+
 const elements = {
   homeView: document.getElementById('homeView'),
   readerView: document.getElementById('readerView'),
@@ -97,6 +121,26 @@ const elements = {
   scriptSelect: document.getElementById('scriptSelect'),
   micToggle: document.getElementById('micToggle'),
   micStatus: document.getElementById('micStatus'),
+  micHeard: document.getElementById('micHeard'),
+  echoToggle: document.getElementById('echoToggle'),
+  echoLevel: document.getElementById('echoLevel'),
+  echoLevelValue: document.getElementById('echoLevelValue'),
+  echoNote: document.getElementById('echoNote'),
+  echoPlayer: document.getElementById('echoPlayer'),
+  prayerHijri: document.getElementById('prayerHijri'),
+  prayerGregorian: document.getElementById('prayerGregorian'),
+  prayerNext: document.getElementById('prayerNext'),
+  prayerNextLabel: document.getElementById('prayerNextLabel'),
+  prayerCountdown: document.getElementById('prayerCountdown'),
+  prayerGrid: document.getElementById('prayerGrid'),
+  prayerQibla: document.getElementById('prayerQibla'),
+  prayerLocate: document.getElementById('prayerLocate'),
+  prayerCityForm: document.getElementById('prayerCityForm'),
+  prayerCity: document.getElementById('prayerCity'),
+  prayerCountry: document.getElementById('prayerCountry'),
+  prayerMethod: document.getElementById('prayerMethod'),
+  prayerLocationLabel: document.getElementById('prayerLocationLabel'),
+  prayerStatus: document.getElementById('prayerStatus'),
   tafsirToggle: document.getElementById('tafsirToggle'),
   tafsirSelect: document.getElementById('tafsirSelect'),
   tafsirStatus: document.getElementById('tafsirStatus'),
@@ -184,13 +228,42 @@ function readTafsirSetting() {
   return TAFSIRS.some((tafsir) => tafsir.id === value) ? value : TAFSIRS[0].id;
 }
 
+function readEchoLevelSetting() {
+  const raw = storageGet(ECHO_LEVEL_KEY);
+  if (raw === null) return 35;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 && value <= 100 ? value : 35;
+}
+
+function readPrayerMethodSetting() {
+  const value = Number(storageGet(PRAYER_METHOD_KEY));
+  return PRAYER_METHODS.some((method) => method.id === value) ? value : 2;
+}
+
+function readPrayerLocationSetting() {
+  try {
+    const saved = JSON.parse(storageGet(PRAYER_LOCATION_KEY));
+    if (saved && saved.type === 'coords' && Number.isFinite(saved.lat) && Number.isFinite(saved.lng)) {
+      return { type: 'coords', lat: saved.lat, lng: saved.lng, label: saved.label || 'Your location' };
+    }
+    if (saved && saved.type === 'city' && saved.city && saved.country) {
+      return { type: 'city', city: String(saved.city), country: String(saved.country) };
+    }
+  } catch (error) {
+    // Fall through to the default location.
+  }
+  return { type: 'city', city: 'New York', country: 'United States' };
+}
+
 const state = {
   surahs: [],
   currentSurah: null,
   ayahs: [],
+  surahAudio: '',
   surahCache: new Map(),
   tafsirCache: new Map(),
   playingIndex: -1,
+  surahFilePlaying: false,
   playbackMode: null,
   queue: [],
   queuePos: -1,
@@ -206,12 +279,29 @@ const state = {
   audioNote: '',
   pendingAyah: null,
   ayahObserver: null,
+  echo: {
+    on: readBooleanSetting(ECHO_ON_KEY, false),
+    level: readEchoLevelSetting(),
+    ctx: null,
+    nodes: null,
+    active: false,
+    failed: false
+  },
+  prayer: {
+    method: readPrayerMethodSetting(),
+    location: readPrayerLocationSetting(),
+    todayTimes: null,
+    timer: null
+  },
   mic: {
     on: false,
     recognition: null,
+    running: false,
     ayahIndex: 0,
     wordPos: 0,
-    finalBuffer: '',
+    finalWords: [],
+    interimWords: [],
+    restarts: 0,
     restartTimer: null
   }
 };
@@ -265,6 +355,25 @@ function surahMeta(surah) {
 function reciterName(id) {
   const reciter = RECITERS.find((item) => item.id === id);
   return reciter ? reciter.name : id;
+}
+
+function isSurahFileReciter(id) {
+  const reciter = RECITERS.find((item) => item.id === id);
+  return Boolean(reciter && reciter.surahFile);
+}
+
+// Whole-surah playback applies only while a full-surah reciter is selected
+// AND the current surah actually delivered a whole-surah file (if the
+// Dosari fetch failed and we fell back to Alafasy, surahAudio is empty and
+// the reader behaves as a normal per-ayah reader again).
+function isSurahFileMode() {
+  return isSurahFileReciter(state.reciter) && Boolean(state.surahAudio);
+}
+
+// Playback runs on the plain player, or on the echo player while Echo is
+// live. Everything in the playback engine goes through this helper.
+function activePlayer() {
+  return state.echo.active ? elements.echoPlayer : elements.audioPlayer;
 }
 
 function currentTafsir() {
@@ -430,15 +539,18 @@ function showHome() {
   disconnectAyahObserver();
   state.currentSurah = null;
   state.ayahs = [];
+  state.surahAudio = '';
   elements.readerView.hidden = true;
   elements.homeView.hidden = false;
   updateContinueCard();
+  startPrayerCountdown();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function showReader() {
   elements.homeView.hidden = true;
   elements.readerView.hidden = false;
+  stopPrayerCountdown();
 }
 
 function stripBismillah(text) {
@@ -458,12 +570,16 @@ function mergeEditions(editions) {
     (audioEdition.ayahs || []).map((ayah) => [ayah.numberInSurah, ayah.audio])
   );
 
-  return (arabicEdition.ayahs || []).map((ayah) => ({
+  const ayahs = (arabicEdition.ayahs || []).map((ayah) => ({
     numberInSurah: ayah.numberInSurah,
     arabic: ayah.text,
     translation: translations.get(ayah.numberInSurah) || '',
     audio: audioUrls.get(ayah.numberInSurah) || ''
   })).sort((a, b) => a.numberInSurah - b.numberInSurah);
+
+  // Surah-by-surah editions (e.g. Sheikh Yasser Al-Dosari) carry one
+  // whole-surah file on the edition object instead of per-ayah audio.
+  return { ayahs, surahAudio: audioEdition.audio || '' };
 }
 
 async function fetchSurahAyahs(surahNumber) {
@@ -471,19 +587,19 @@ async function fetchSurahAyahs(surahNumber) {
   const cached = state.surahCache.get(cacheKey);
   if (cached) return cached;
 
-  let ayahs;
+  let result;
   try {
     const editions = await fetchJson(`${API_BASE}/surah/${surahNumber}/editions/${buildEditions(state.reciter)}`);
-    ayahs = mergeEditions(editions);
+    result = mergeEditions(editions);
   } catch (error) {
     if (state.reciter === FALLBACK_RECITER) throw error;
     // Chosen reciter failed: fall back to Alafasy audio for this surah.
     const editions = await fetchJson(`${API_BASE}/surah/${surahNumber}/editions/${buildEditions(FALLBACK_RECITER)}`);
-    ayahs = mergeEditions(editions);
+    result = mergeEditions(editions);
     state.audioNote = `${reciterName(state.reciter)} audio could not be loaded — playing ${reciterName(FALLBACK_RECITER)} instead.`;
   }
-  state.surahCache.set(cacheKey, ayahs);
-  return ayahs;
+  state.surahCache.set(cacheKey, result);
+  return result;
 }
 
 async function openSurah(surahNumber, targetAyah = null) {
@@ -496,6 +612,7 @@ async function openSurah(surahNumber, targetAyah = null) {
   showReader();
   state.currentSurah = surah;
   state.ayahs = [];
+  state.surahAudio = '';
   state.pendingAyah = targetAyah;
   state.audioNote = '';
   renderReaderHeader(surah);
@@ -507,10 +624,12 @@ async function openSurah(surahNumber, targetAyah = null) {
   window.scrollTo({ top: 0, behavior: 'auto' });
 
   try {
-    const ayahs = await fetchSurahAyahs(surahNumber);
+    const result = await fetchSurahAyahs(surahNumber);
+    const ayahs = result.ayahs;
 
     if (!state.currentSurah || state.currentSurah.number !== surahNumber) return;
     state.ayahs = ayahs;
+    state.surahAudio = result.surahAudio || '';
     elements.readerStatus.hidden = true;
     renderAyahs();
 
@@ -577,8 +696,15 @@ function renderAyahs() {
     playButton.className = 'ayah-action ayah-play-button';
     playButton.dataset.index = String(index);
     playButton.textContent = '▶';
-    playButton.setAttribute('aria-label', `Play ayah ${ayah.numberInSurah}`);
-    playButton.disabled = !ayah.audio;
+    if (isSurahFileMode()) {
+      // Full-surah reciter: there is no per-ayah file to play.
+      playButton.disabled = true;
+      playButton.title = 'Full-surah reciter';
+      playButton.setAttribute('aria-label', `Ayah ${ayah.numberInSurah} — full-surah reciter, use Play all to hear the whole surah`);
+    } else {
+      playButton.setAttribute('aria-label', `Play ayah ${ayah.numberInSurah}`);
+      playButton.disabled = !ayah.audio;
+    }
     playButton.addEventListener('click', () => toggleAyahPlayback(index));
 
     const bookmarkButton = document.createElement('button');
@@ -746,7 +872,8 @@ function applyScript() {
 
 function updateReciterUi() {
   elements.reciterSelect.value = state.reciter;
-  elements.reciterNow.textContent = `Reciter: ${reciterName(state.reciter)}`;
+  const suffix = isSurahFileReciter(state.reciter) ? ' · full-surah audio' : '';
+  elements.reciterNow.textContent = `Reciter: ${reciterName(state.reciter)}${suffix}`;
   if (elements.headerNote) {
     elements.headerNote.textContent = `Arabic · Sahih International · ${reciterName(state.reciter)} recitation`;
   }
@@ -761,8 +888,9 @@ function setPlayingCard() {
 }
 
 function updatePlaybackUi() {
-  const isPlaying = !elements.audioPlayer.paused && !elements.audioPlayer.ended && state.playingIndex >= 0;
-  const hasTrack = state.playingIndex >= 0 && state.queuePos >= 0;
+  const player = activePlayer();
+  const hasTrack = state.queuePos >= 0 && (state.playingIndex >= 0 || state.surahFilePlaying);
+  const isPlaying = hasTrack && !player.paused && !player.ended;
 
   elements.playAllButton.textContent = state.playbackMode === 'all' && hasTrack
     ? (isPlaying ? '❚❚ Pause all' : '▶ Resume all')
@@ -773,10 +901,15 @@ function updatePlaybackUi() {
     const index = Number(button.dataset.index);
     const active = index === state.playingIndex && hasTrack;
     button.textContent = active && isPlaying ? '❚❚' : '▶';
-    button.setAttribute('aria-label', `${active && isPlaying ? 'Pause' : 'Play'} ayah ${index + 1}`);
+    if (!isSurahFileMode()) {
+      button.setAttribute('aria-label', `${active && isPlaying ? 'Pause' : 'Play'} ayah ${index + 1}`);
+    }
   });
 
-  if (state.currentSurah && state.playingIndex >= 0 && hasTrack) {
+  if (state.currentSurah && state.surahFilePlaying && hasTrack) {
+    const repeatNote = state.repeatCount > 1 ? ` · repeat ${state.repeatIteration}/${state.repeatCount}` : '';
+    elements.audioStatus.textContent = `${isPlaying ? 'Now playing' : 'Paused'}: full surah — ${reciterName(state.reciter)}${repeatNote}`;
+  } else if (state.currentSurah && state.playingIndex >= 0 && hasTrack) {
     const ayahNumber = state.ayahs[state.playingIndex]?.numberInSurah;
     const repeatNote = state.repeatCount > 1 ? ` · repeat ${state.repeatIteration}/${state.repeatCount}` : '';
     elements.audioStatus.textContent = ayahNumber
@@ -791,9 +924,15 @@ function updatePlaybackUi() {
 
 // Build the playback queue: for "all", every ayah (with audio) from
 // startIndex onward, each repeated state.repeatCount times; for "single",
-// just the one ayah repeated state.repeatCount times.
+// just the one ayah repeated state.repeatCount times. For a full-surah
+// reciter the queue is the whole-surah file (SURAH_ENTRY) repeated
+// state.repeatCount times, in both modes.
 function buildQueue(mode, startIndex) {
   const queue = [];
+  if (isSurahFileMode()) {
+    for (let r = 0; r < state.repeatCount; r++) queue.push(SURAH_ENTRY);
+    return queue;
+  }
   if (mode === 'single') {
     if (state.ayahs[startIndex] && state.ayahs[startIndex].audio) {
       for (let r = 0; r < state.repeatCount; r++) queue.push(startIndex);
@@ -808,43 +947,75 @@ function buildQueue(mode, startIndex) {
 }
 
 function playQueueAt(pos) {
-  const index = state.queue[pos];
-  const ayah = state.ayahs[index];
-  if (!ayah || !ayah.audio || !state.currentSurah) return;
+  const entry = state.queue[pos];
+  const isSurahFile = entry === SURAH_ENTRY;
+  const ayah = isSurahFile ? null : state.ayahs[entry];
+  if (!state.currentSurah) return;
+  if (isSurahFile ? !state.surahAudio : (!ayah || !ayah.audio)) return;
 
+  const player = activePlayer();
+  // The inactive element must never sound at the same time.
+  const other = player === elements.audioPlayer ? elements.echoPlayer : elements.audioPlayer;
+  if (other) {
+    other.pause();
+    if (other.getAttribute('src')) {
+      other.removeAttribute('src');
+      other.dataset.ayah = '';
+      if (typeof other.load === 'function') other.load();
+    }
+  }
   const previousIndex = state.playingIndex;
   state.queuePos = pos;
-  state.playingIndex = index;
+  state.playingIndex = isSurahFile ? -1 : entry;
+  state.surahFilePlaying = isSurahFile;
 
   let iteration = 1;
-  for (let p = pos - 1; p >= 0 && state.queue[p] === index; p--) iteration++;
+  for (let p = pos - 1; p >= 0 && state.queue[p] === entry; p--) iteration++;
   state.repeatIteration = iteration;
 
-  const sameTrack = elements.audioPlayer.dataset.ayah === String(ayah.numberInSurah)
-    && Boolean(elements.audioPlayer.getAttribute('src'));
+  const trackKey = isSurahFile ? 'surah-file' : String(ayah.numberInSurah);
+  const src = isSurahFile ? state.surahAudio : ayah.audio;
+  const sameTrack = player.dataset.ayah === trackKey && Boolean(player.getAttribute('src'));
   if (!sameTrack) {
-    elements.audioPlayer.src = ayah.audio;
-    elements.audioPlayer.dataset.ayah = String(ayah.numberInSurah);
+    player.src = src;
+    player.dataset.ayah = trackKey;
   } else {
-    // Repeating the same ayah: rewind instead of reloading the file.
-    try { elements.audioPlayer.currentTime = 0; } catch (error) { /* not seekable yet */ }
+    // Repeating the same track: rewind instead of reloading the file.
+    try { player.currentTime = 0; } catch (error) { /* not seekable yet */ }
   }
-  elements.audioPlayer.playbackRate = state.speed;
+  player.playbackRate = state.speed;
 
-  saveLastRead(state.currentSurah.number, ayah.numberInSurah);
-  if (index !== previousIndex) scrollToAyah(ayah.numberInSurah, 'smooth');
+  if (ayah) {
+    saveLastRead(state.currentSurah.number, ayah.numberInSurah);
+    if (entry !== previousIndex) scrollToAyah(ayah.numberInSurah, 'smooth');
+  }
   updatePlaybackUi();
 
-  const playPromise = elements.audioPlayer.play();
+  const playPromise = player.play();
   if (playPromise && typeof playPromise.catch === 'function') {
     playPromise.catch(() => {
-      elements.audioStatus.textContent = 'Audio could not be played. Please try again.';
-      updatePlaybackUi();
+      // A failed load on the echo player is handled by its error listener
+      // (echo fallback); only report plain-player failures here.
+      if (!state.echo.active) {
+        elements.audioStatus.textContent = 'Audio could not be played. Please try again.';
+        updatePlaybackUi();
+      }
     });
   }
 }
 
 function startQueuedPlayback(mode, startIndex) {
+  // If Echo is switched on, route this playback through the echo player
+  // (unless echo already failed this session — then stay on plain audio).
+  if (state.echo.on && !state.echo.active && !state.echo.failed) {
+    state.echo.active = ensureEchoGraph();
+    if (!state.echo.active) {
+      state.echo.failed = true;
+      showEchoNote('Echo unavailable for this audio — playing without echo.');
+    } else if (state.echo.ctx && state.echo.ctx.state === 'suspended') {
+      state.echo.ctx.resume();
+    }
+  }
   state.playbackMode = mode;
   state.queue = buildQueue(mode, startIndex);
   state.queuePos = -1;
@@ -857,12 +1028,13 @@ function startQueuedPlayback(mode, startIndex) {
 }
 
 function togglePauseResume() {
-  if (elements.audioPlayer.paused) {
-    elements.audioPlayer.playbackRate = state.speed;
-    const playPromise = elements.audioPlayer.play();
+  const player = activePlayer();
+  if (player.paused) {
+    player.playbackRate = state.speed;
+    const playPromise = player.play();
     if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => updatePlaybackUi());
   } else {
-    elements.audioPlayer.pause();
+    player.pause();
   }
   updatePlaybackUi();
 }
@@ -885,11 +1057,15 @@ function togglePlayAll() {
 }
 
 function stopAudio() {
-  elements.audioPlayer.pause();
-  elements.audioPlayer.removeAttribute('src');
-  elements.audioPlayer.dataset.ayah = '';
-  if (typeof elements.audioPlayer.load === 'function') elements.audioPlayer.load();
+  [elements.audioPlayer, elements.echoPlayer].forEach((player) => {
+    if (!player) return;
+    player.pause();
+    player.removeAttribute('src');
+    player.dataset.ayah = '';
+    if (typeof player.load === 'function') player.load();
+  });
   state.playingIndex = -1;
+  state.surahFilePlaying = false;
   state.playbackMode = null;
   state.queue = [];
   state.queuePos = -1;
@@ -903,12 +1079,200 @@ function handleAudioEnded() {
     return;
   }
   state.playingIndex = -1;
+  state.surahFilePlaying = false;
   state.playbackMode = null;
   state.queue = [];
   state.queuePos = -1;
   state.repeatIteration = 0;
-  elements.audioPlayer.dataset.ayah = '';
+  activePlayer().dataset.ayah = '';
   updatePlaybackUi();
+}
+
+function handlePlayerError(player) {
+  if (player === elements.echoPlayer) {
+    // A load failure on the echo path (e.g. the audio CDN does not send
+    // CORS headers, so the crossOrigin load is refused): fall back to
+    // plain playback of the same queue position and say so, once.
+    if (state.echo.active && state.queuePos >= 0 && !state.echo.failed) {
+      handleEchoFailure();
+    }
+    return;
+  }
+  if (player === activePlayer() && (state.playingIndex >= 0 || state.surahFilePlaying)) {
+    elements.audioStatus.textContent = 'This ayah audio could not be loaded.';
+  }
+}
+
+/* ---------------- Echo — "Masjid al-Haram" reverb (Web Audio) ----------------
+   Playback is routed: media element → dry gain → destination, plus
+   element → convolver (generated hall impulse) → lowpass → wet gain →
+   destination, plus a short feedback delay tap for spaciousness.
+   The echo player is a SEPARATE <audio> element with
+   crossOrigin="anonymous": the plain player is never routed through the
+   graph, so normal playback is untouched. NOTE: cdn.islamic.network does
+   not send Access-Control-Allow-Origin (verified by curl — no ACAO header
+   and OPTIONS is refused), so in practice the crossOrigin load is blocked
+   by the browser and playback falls back to the plain player with a note;
+   the graph itself is ready for any future CORS-enabled audio source. */
+
+function echoWetValue() {
+  return (state.echo.level / 100) * 0.9;
+}
+
+function makeImpulseResponse(ctx, durationSeconds, decay) {
+  const rate = ctx.sampleRate;
+  const length = Math.max(1, Math.floor(rate * durationSeconds));
+  const buffer = ctx.createBuffer(2, length, rate);
+  for (let channel = 0; channel < 2; channel++) {
+    const data = buffer.getChannelData(channel);
+    let last = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i / length;
+      const white = Math.random() * 2 - 1;
+      // One-pole lowpass smooths the noise so the tail sounds like a large
+      // marble hall rather than a bright studio spring.
+      last += 0.24 * (white - last);
+      data[i] = last * Math.pow(1 - t, decay) * 1.8;
+    }
+  }
+  return buffer;
+}
+
+function ensureEchoGraph() {
+  if (state.echo.nodes) return true;
+  const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextCtor || !elements.echoPlayer) return false;
+  try {
+    const ctx = new AudioContextCtor();
+    const source = ctx.createMediaElementSource(elements.echoPlayer);
+    const dryGain = ctx.createGain();
+    dryGain.gain.value = 1;
+    const convolver = ctx.createConvolver();
+    convolver.buffer = makeImpulseResponse(ctx, 3.5, 2.6);
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = 3600;
+    const wetGain = ctx.createGain();
+    wetGain.gain.value = echoWetValue();
+    const delay = ctx.createDelay(1);
+    delay.delayTime.value = 0.11;
+    const feedback = ctx.createGain();
+    feedback.gain.value = 0.16;
+    const delayGain = ctx.createGain();
+    delayGain.gain.value = 0.1;
+
+    source.connect(dryGain);
+    dryGain.connect(ctx.destination);
+    source.connect(convolver);
+    convolver.connect(lowpass);
+    lowpass.connect(wetGain);
+    wetGain.connect(ctx.destination);
+    source.connect(delay);
+    delay.connect(feedback);
+    feedback.connect(delay);
+    delay.connect(delayGain);
+    delayGain.connect(ctx.destination);
+
+    state.echo.ctx = ctx;
+    state.echo.nodes = { source, dryGain, convolver, lowpass, wetGain, delay, feedback, delayGain };
+    return true;
+  } catch (error) {
+    state.echo.ctx = null;
+    state.echo.nodes = null;
+    return false;
+  }
+}
+
+function showEchoNote(message) {
+  elements.echoNote.textContent = message;
+  elements.echoNote.hidden = false;
+}
+
+function hideEchoNote() {
+  elements.echoNote.textContent = '';
+  elements.echoNote.hidden = true;
+}
+
+function updateEchoUi() {
+  elements.echoToggle.checked = state.echo.on;
+  elements.echoLevel.value = String(state.echo.level);
+  elements.echoLevelValue.textContent = `${state.echo.level}%`;
+}
+
+// Move live playback between the plain and echo players, restarting the
+// current queue entry on the newly active element.
+function setEchoActive(active) {
+  if (state.echo.active === active) return;
+  const hadTrack = state.queuePos >= 0 && Boolean(state.playbackMode);
+  const pos = state.queuePos;
+  const wasPaused = hadTrack ? activePlayer().paused : true;
+  const old = activePlayer();
+  old.pause();
+  old.removeAttribute('src');
+  old.dataset.ayah = '';
+  if (typeof old.load === 'function') old.load();
+  state.echo.active = active;
+  if (hadTrack) {
+    playQueueAt(pos);
+    if (wasPaused) {
+      activePlayer().pause();
+      updatePlaybackUi();
+    }
+  } else {
+    updatePlaybackUi();
+  }
+}
+
+function handleEchoFailure() {
+  if (!state.echo.active) return;
+  state.echo.failed = true;
+  state.echo.active = false;
+  showEchoNote('Echo unavailable for this audio — playing without echo.');
+  const hadTrack = state.queuePos >= 0 && Boolean(state.playbackMode);
+  const pos = state.queuePos;
+  elements.echoPlayer.pause();
+  elements.echoPlayer.removeAttribute('src');
+  elements.echoPlayer.dataset.ayah = '';
+  if (typeof elements.echoPlayer.load === 'function') elements.echoPlayer.load();
+  if (hadTrack) {
+    playQueueAt(pos);
+  } else {
+    updatePlaybackUi();
+  }
+}
+
+function handleEchoToggle() {
+  state.echo.on = elements.echoToggle.checked;
+  storageSet(ECHO_ON_KEY, String(state.echo.on));
+  if (state.echo.on) {
+    if (state.echo.failed) {
+      showEchoNote('Echo unavailable for this audio — playing without echo.');
+      return;
+    }
+    if (!ensureEchoGraph()) {
+      state.echo.failed = true;
+      showEchoNote('Echo is not available in this browser — playing without echo.');
+      return;
+    }
+    hideEchoNote();
+    if (state.echo.ctx && state.echo.ctx.state === 'suspended') state.echo.ctx.resume();
+    setEchoActive(true);
+  } else {
+    hideEchoNote();
+    setEchoActive(false);
+  }
+  updateEchoUi();
+}
+
+function handleEchoLevel() {
+  const value = Number(elements.echoLevel.value);
+  if (!Number.isFinite(value)) return;
+  state.echo.level = Math.min(100, Math.max(0, value));
+  storageSet(ECHO_LEVEL_KEY, String(state.echo.level));
+  elements.echoLevelValue.textContent = `${state.echo.level}%`;
+  if (state.echo.nodes) {
+    state.echo.nodes.wetGain.gain.value = echoWetValue();
+  }
 }
 
 function handleReciterChange() {
@@ -959,6 +1323,7 @@ function handleSpeedChange() {
   state.speed = value;
   storageSet(SPEED_KEY, String(value));
   elements.audioPlayer.playbackRate = value;
+  if (elements.echoPlayer) elements.echoPlayer.playbackRate = value;
 }
 
 function handleScriptChange() {
@@ -1015,7 +1380,9 @@ function markMicActiveCard(scroll = true) {
 function setMicAyah(index, completedAyahNumber = null) {
   state.mic.ayahIndex = index;
   state.mic.wordPos = 0;
-  state.mic.finalBuffer = '';
+  state.mic.finalWords = [];
+  state.mic.interimWords = [];
+  updateHeardLine();
   const ayah = currentMicAyah();
   if (!ayah || !state.currentSurah) return;
   markMicActiveCard(true);
@@ -1033,34 +1400,72 @@ function highlightMicWords() {
   });
 }
 
-function processMicTranscript(transcript) {
+// In-order sliding-pointer match of spoken words against the ayah's
+// expected words. A spoken word matches if it equals the next expected
+// word or one of the following three (so a reciter who skips a word or
+// two is not stuck), and extra/repeated spoken words are simply passed
+// over. Comparison is also alif-insensitive: Uthmani spelling marks many
+// long "a" sounds with a dagger alif that normalization strips (so the
+// text reads العلمين) while speech recognition returns the spoken form
+// with a full alif (العالمين) — without this, such words could never
+// match and follow-along would stall on them. Returns the pointer (how
+// far into the ayah the recitation has reached, counting skipped words)
+// and the set of expected indices that were actually matched.
+function matchSpokenWords(expected, spoken) {
+  const matched = new Set();
+  const expectedLoose = expected.map((word) => word.replace(/ا/g, ''));
+  let pointer = 0;
+  for (const word of spoken) {
+    if (pointer >= expected.length) break;
+    const loose = word.replace(/ا/g, '');
+    for (let k = 0; k <= 3 && pointer + k < expected.length; k++) {
+      if (expected[pointer + k] === word || expectedLoose[pointer + k] === loose) {
+        matched.add(pointer + k);
+        pointer = pointer + k + 1;
+        break;
+      }
+    }
+  }
+  return { pointer, matched };
+}
+
+// The "Heard:" line shows the last ~12 words the browser reported, so the
+// reciter can see what was actually picked up — the main debugging aid
+// when follow-along seems stuck.
+function updateHeardLine() {
+  if (!elements.micHeard) return;
+  const words = state.mic.finalWords.concat(state.mic.interimWords);
+  if (!state.mic.on || !words.length) {
+    elements.micHeard.textContent = '';
+    elements.micHeard.hidden = true;
+    return;
+  }
+  elements.micHeard.textContent = `Heard: ${words.slice(-12).join(' ')}`;
+  elements.micHeard.hidden = false;
+}
+
+function processMicTranscript() {
   if (!state.mic.on) return;
   const ayah = currentMicAyah();
   if (!ayah || !ayah.micPairs || !ayah.micPairs.length) return;
 
   const expected = ayah.micPairs.map((pair) => pair.norm);
-  const tokens = normalizeArabic(transcript).split(' ').filter(Boolean);
+  // Final results are the committed transcript; interim results only feed
+  // the live highlight preview (and the Heard line).
+  const committed = matchSpokenWords(expected, state.mic.finalWords);
+  const preview = matchSpokenWords(expected, state.mic.finalWords.concat(state.mic.interimWords));
 
-  // Greedy in-order match: count how much of the ayah's word prefix the
-  // recitation covers (extra/misheard words are skipped over).
-  let matched = 0;
-  let j = 0;
-  while (matched < expected.length && j < tokens.length) {
-    if (tokens[j] === expected[matched]) {
-      matched++;
-      j++;
-    } else {
-      j++;
-    }
-  }
-
-  if (matched > state.mic.wordPos) {
-    state.mic.wordPos = matched;
+  const highlight = Math.max(committed.pointer, preview.pointer);
+  if (highlight !== state.mic.wordPos) {
+    state.mic.wordPos = highlight;
     highlightMicWords();
   }
 
-  const needed = Math.max(1, Math.ceil(expected.length * 0.8));
-  if (state.mic.wordPos >= needed) {
+  const needed = Math.max(1, Math.ceil(expected.length * 0.7));
+  const lastTwoMatched = expected.length >= 2
+    && committed.matched.has(expected.length - 1)
+    && committed.matched.has(expected.length - 2);
+  if (committed.matched.size >= needed || lastTwoMatched) {
     completeMicAyah();
   }
 }
@@ -1080,31 +1485,71 @@ function completeMicAyah() {
   setMicAyah(state.mic.ayahIndex + 1, ayah.numberInSurah);
 }
 
+function micListeningStatus() {
+  const ayah = currentMicAyah();
+  if (!ayah || !state.currentSurah) return 'Listening…';
+  return `Listening… recite Ayah ${ayah.numberInSurah} of ${state.currentSurah.numberOfAyahs}`;
+}
+
+function scheduleRecognitionRestart() {
+  if (!state.mic.on) return;
+  state.mic.restarts += 1;
+  if (state.mic.restarts > 12) {
+    // The browser keeps ending the session: stop honestly instead of
+    // leaving the UI claiming to listen when nothing is running.
+    setMicStatus('Mic stopped — the browser kept ending the session. Tap Mic mode to try again.');
+    stopMic({ keepStatus: true });
+    return;
+  }
+  if (state.mic.restarts >= 3) {
+    setMicStatus('Listening paused — reconnecting…');
+  }
+  const delay = Math.min(250 * Math.pow(1.6, state.mic.restarts - 1), 3000);
+  if (state.mic.restartTimer) clearTimeout(state.mic.restartTimer);
+  state.mic.restartTimer = setTimeout(() => {
+    state.mic.restartTimer = null;
+    if (state.mic.on) startRecognition();
+  }, delay);
+}
+
 function startRecognition() {
   const Ctor = speechRecognitionCtor();
-  if (!Ctor || !state.mic.on) return;
+  if (!Ctor || !state.mic.on || state.mic.recognition) return;
   try {
     const recognition = new Ctor();
     recognition.lang = 'ar-SA';
     recognition.continuous = true;
     recognition.interimResults = true;
 
+    recognition.onstart = () => {
+      state.mic.running = true;
+      if (state.mic.on) setMicStatus(micListeningStatus());
+    };
+
     recognition.onresult = (event) => {
-      let interim = '';
+      if (!state.mic.on) return;
+      state.mic.restarts = 0;
       const results = event.results || [];
       const from = typeof event.resultIndex === 'number' ? event.resultIndex : 0;
+      const interim = [];
       for (let i = from; i < results.length; i++) {
         const result = results[i];
         const alternative = result && result[0];
         const transcript = alternative && alternative.transcript ? alternative.transcript : '';
         if (!transcript) continue;
+        const words = normalizeArabic(transcript).split(' ').filter(Boolean);
+        if (!words.length) continue;
         if (result.isFinal) {
-          state.mic.finalBuffer = `${state.mic.finalBuffer} ${transcript}`.trim();
+          // Final results accumulate into the committed transcript.
+          state.mic.finalWords.push(...words);
         } else {
-          interim += `${transcript} `;
+          interim.push(...words);
         }
       }
-      processMicTranscript(`${state.mic.finalBuffer} ${interim}`);
+      // Interim results are replaced wholesale by each new event.
+      state.mic.interimWords = interim;
+      updateHeardLine();
+      processMicTranscript();
     };
 
     recognition.onerror = (event) => {
@@ -1115,20 +1560,31 @@ function startRecognition() {
       } else if (error === 'audio-capture') {
         setMicStatus('No microphone was found. Mic mode needs a working microphone.');
         stopMic({ keepStatus: true });
+      } else if (error === 'no-speech') {
+        if (state.mic.on) setMicStatus('No speech heard — keep reciting, still listening…');
+      } else if (error === 'network') {
+        if (state.mic.on) setMicStatus('Speech service hiccup — reconnecting…');
       }
-      // Other errors (no-speech, network…) are handled by the onend restart.
+      // 'aborted' and anything else: onend drives the watchdog restart.
     };
 
     recognition.onend = () => {
+      state.mic.running = false;
+      if (state.mic.recognition === recognition) state.mic.recognition = null;
       if (!state.mic.on) return;
-      if (state.mic.restartTimer) clearTimeout(state.mic.restartTimer);
-      state.mic.restartTimer = setTimeout(() => {
-        if (state.mic.on) startRecognition();
-      }, 300);
+      scheduleRecognitionRestart();
     };
 
     state.mic.recognition = recognition;
-    recognition.start();
+    try {
+      recognition.start();
+    } catch (error) {
+      // Already running (InvalidStateError): the live session keeps going.
+      if (!state.mic.running) {
+        state.mic.recognition = null;
+        scheduleRecognitionRestart();
+      }
+    }
   } catch (error) {
     setMicStatus('Mic mode could not start in this browser.');
     stopMic({ keepStatus: true });
@@ -1146,6 +1602,9 @@ function startMic() {
 
   stopAudio();
   state.mic.on = true;
+  state.mic.restarts = 0;
+  state.mic.finalWords = [];
+  state.mic.interimWords = [];
   elements.micToggle.setAttribute('aria-pressed', 'true');
   elements.micToggle.textContent = '🎤 Mic mode: On';
 
@@ -1162,6 +1621,10 @@ function startMic() {
 function stopMic(options = {}) {
   const wasOn = state.mic.on;
   state.mic.on = false;
+  state.mic.running = false;
+  state.mic.restarts = 0;
+  state.mic.finalWords = [];
+  state.mic.interimWords = [];
   if (state.mic.restartTimer) {
     clearTimeout(state.mic.restartTimer);
     state.mic.restartTimer = null;
@@ -1173,6 +1636,7 @@ function stopMic(options = {}) {
   elements.micToggle.setAttribute('aria-pressed', 'false');
   elements.micToggle.textContent = '🎤 Mic mode';
   if (!options.keepStatus) setMicStatus('');
+  updateHeardLine();
   if (wasOn && elements.ayahList.querySelector('.word')) {
     renderAyahs(); // restore plain Arabic text (removes word spans)
   }
@@ -1309,6 +1773,212 @@ function handleTafsirSourceChange() {
   if (state.tafsirOn && state.currentSurah) loadTafsir();
 }
 
+/* ---------------- Prayer times (Aladhan API) ---------------- */
+
+function setPrayerStatus(message, isError = false) {
+  elements.prayerStatus.textContent = message || '';
+  elements.prayerStatus.classList.toggle('error', Boolean(isError));
+}
+
+function formatTime12h(hours, minutes) {
+  const suffix = hours >= 12 ? 'PM' : 'AM';
+  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${hour12}:${String(minutes).padStart(2, '0')} ${suffix}`;
+}
+
+function parseTiming(raw) {
+  // Aladhan returns values like "05:11" or "05:11 (EST)".
+  const match = String(raw || '').trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const date = new Date();
+  date.setHours(hours, minutes, 0, 0);
+  return { hours, minutes, date };
+}
+
+// Bearing from (lat, lng) to the Kaaba, in degrees clockwise from north.
+function qiblaBearing(lat, lng) {
+  const rad = Math.PI / 180;
+  const phi1 = lat * rad;
+  const phi2 = KAABA.lat * rad;
+  const deltaLambda = (KAABA.lng - lng) * rad;
+  const y = Math.sin(deltaLambda);
+  const x = Math.cos(phi1) * Math.tan(phi2) - Math.sin(phi1) * Math.cos(deltaLambda);
+  return (Math.atan2(y, x) / rad + 360) % 360;
+}
+
+function computeNextPrayer() {
+  if (!state.prayer.todayTimes) return null;
+  const now = new Date();
+  for (const entry of state.prayer.todayTimes) {
+    if (entry.date > now) return { name: entry.name, at: entry.date, tomorrow: false };
+  }
+  // After Isha, the next prayer is tomorrow's Fajr — approximated with
+  // today's Fajr time (labelled as tomorrow in the UI).
+  const fajr = state.prayer.todayTimes[0];
+  const at = new Date(fajr.date);
+  at.setDate(at.getDate() + 1);
+  return { name: 'Fajr', at, tomorrow: true };
+}
+
+function formatCountdown(ms) {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+function refreshNextPrayer() {
+  const next = computeNextPrayer();
+  if (!next) {
+    elements.prayerNext.hidden = true;
+    return;
+  }
+  elements.prayerNext.hidden = false;
+  elements.prayerNextLabel.textContent = `Next prayer: ${next.name}${next.tomorrow ? ' (tomorrow)' : ''} · ${formatTime12h(next.at.getHours(), next.at.getMinutes())}`;
+  elements.prayerCountdown.textContent = formatCountdown(next.at - new Date());
+  document.querySelectorAll('.prayer-time').forEach((card) => {
+    card.classList.toggle('next', card.dataset.prayer === next.name);
+  });
+}
+
+function startPrayerCountdown() {
+  if (!state.prayer.todayTimes || state.prayer.timer) return;
+  refreshNextPrayer();
+  state.prayer.timer = setInterval(refreshNextPrayer, 1000);
+}
+
+function stopPrayerCountdown() {
+  if (state.prayer.timer) {
+    clearInterval(state.prayer.timer);
+    state.prayer.timer = null;
+  }
+}
+
+function renderPrayerTimes(data, location) {
+  const timings = (data && data.timings) || {};
+  const parsed = [];
+  for (const name of PRAYER_NAMES) {
+    const timing = parseTiming(timings[name]);
+    if (!timing) throw new Error(`Missing timing for ${name}`);
+    parsed.push({ name, ...timing });
+  }
+  state.prayer.todayTimes = parsed;
+
+  elements.prayerGrid.replaceChildren();
+  parsed.forEach((entry) => {
+    const card = document.createElement('div');
+    card.className = 'prayer-time';
+    card.dataset.prayer = entry.name;
+    const name = document.createElement('span');
+    name.className = 'prayer-name';
+    name.textContent = entry.name;
+    const value = document.createElement('span');
+    value.className = 'prayer-value';
+    value.textContent = formatTime12h(entry.hours, entry.minutes);
+    card.append(name, value);
+    elements.prayerGrid.append(card);
+  });
+
+  const hijri = data && data.date && data.date.hijri;
+  elements.prayerHijri.textContent = hijri && hijri.month
+    ? `${hijri.day} ${hijri.month.en} ${hijri.year} AH`
+    : '';
+  elements.prayerGregorian.textContent = (data && data.date && data.date.readable)
+    || new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+
+  elements.prayerLocationLabel.textContent = location.type === 'coords'
+    ? `Showing times for ${location.label || 'your location'}`
+    : `Showing times for ${location.city}, ${location.country}`;
+
+  // Qibla: from the saved coordinates, or the coordinates Aladhan reports
+  // for the city in the response meta.
+  const meta = (data && data.meta) || {};
+  const lat = location.type === 'coords' ? location.lat : Number(meta.latitude);
+  const lng = location.type === 'coords' ? location.lng : Number(meta.longitude);
+  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    elements.prayerQibla.textContent = `🧭 Qibla direction: ${Math.round(qiblaBearing(lat, lng))}° from north`;
+    elements.prayerQibla.hidden = false;
+  } else {
+    elements.prayerQibla.hidden = true;
+  }
+
+  setPrayerStatus('');
+  stopPrayerCountdown();
+  startPrayerCountdown();
+}
+
+async function loadPrayerTimes() {
+  const location = state.prayer.location;
+  const method = state.prayer.method;
+  setPrayerStatus('Loading prayer times…');
+  try {
+    let url;
+    if (location.type === 'coords') {
+      const now = new Date();
+      const dd = String(now.getDate()).padStart(2, '0');
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      url = `${ALADHAN_BASE}/timings/${dd}-${mm}-${now.getFullYear()}?latitude=${location.lat}&longitude=${location.lng}&method=${method}`;
+    } else {
+      url = `${ALADHAN_BASE}/timingsByCity?city=${encodeURIComponent(location.city)}&country=${encodeURIComponent(location.country)}&method=${method}`;
+    }
+    const data = await fetchJson(url);
+    renderPrayerTimes(data, location);
+  } catch (error) {
+    setPrayerStatus('Prayer times could not be loaded. Check your connection and try again.', true);
+  }
+}
+
+function savePrayerLocation(location) {
+  state.prayer.location = location;
+  storageSet(PRAYER_LOCATION_KEY, JSON.stringify(location));
+}
+
+function handlePrayerLocate() {
+  if (!navigator.geolocation) {
+    setPrayerStatus('Geolocation is not available in this browser — set your city instead.', true);
+    return;
+  }
+  setPrayerStatus('Finding your location…');
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      savePrayerLocation({
+        type: 'coords',
+        lat: position.coords.latitude,
+        lng: position.coords.longitude,
+        label: 'Your location'
+      });
+      loadPrayerTimes();
+    },
+    () => {
+      setPrayerStatus('Location was denied or unavailable — you can set your city instead.', true);
+    },
+    { timeout: 10000 }
+  );
+}
+
+function handlePrayerCitySubmit(event) {
+  event.preventDefault();
+  const city = elements.prayerCity.value.trim();
+  const country = elements.prayerCountry.value.trim();
+  if (!city || !country) {
+    setPrayerStatus('Enter both a city and a country.', true);
+    return;
+  }
+  savePrayerLocation({ type: 'city', city, country });
+  loadPrayerTimes();
+}
+
+function handlePrayerMethodChange() {
+  const value = Number(elements.prayerMethod.value);
+  if (!PRAYER_METHODS.some((method) => method.id === value)) return;
+  state.prayer.method = value;
+  storageSet(PRAYER_METHOD_KEY, String(value));
+  loadPrayerTimes();
+}
+
 /* ---------------- Guided tour ---------------- */
 
 const tourState = { active: false, index: 0 };
@@ -1339,7 +2009,7 @@ const TOUR_STEPS = [
     view: 'reader',
     target: () => elements.reciterSelect,
     title: 'Choose your reciter',
-    text: 'Pick from 12 reciters — Alafasy, Husary, Minshawi, Abdul Basit and more. Your choice is remembered for next time.'
+    text: 'Pick from 13 reciters — Alafasy, Sheikh Yasser Al-Dosari (full-surah audio), Husary, Minshawi, Abdul Basit and more. Your choice is remembered for next time.'
   },
   {
     view: 'reader',
@@ -1865,17 +2535,25 @@ function installEventListeners() {
   elements.micToggle.addEventListener('click', handleMicToggle);
   elements.tafsirToggle.addEventListener('change', () => setTafsirOn(elements.tafsirToggle.checked));
   elements.tafsirSelect.addEventListener('change', handleTafsirSourceChange);
-  elements.audioPlayer.addEventListener('play', updatePlaybackUi);
-  elements.audioPlayer.addEventListener('pause', updatePlaybackUi);
-  elements.audioPlayer.addEventListener('ended', handleAudioEnded);
-  elements.audioPlayer.addEventListener('loadedmetadata', () => {
-    elements.audioPlayer.playbackRate = state.speed;
+  [elements.audioPlayer, elements.echoPlayer].forEach((player) => {
+    if (!player) return;
+    player.addEventListener('play', updatePlaybackUi);
+    player.addEventListener('pause', updatePlaybackUi);
+    player.addEventListener('ended', () => {
+      if (player === activePlayer()) handleAudioEnded();
+    });
+    player.addEventListener('loadedmetadata', () => {
+      player.playbackRate = state.speed;
+    });
+    player.addEventListener('error', () => handlePlayerError(player));
   });
-  elements.audioPlayer.addEventListener('error', () => {
-    if (state.playingIndex >= 0) {
-      elements.audioStatus.textContent = 'This ayah audio could not be loaded.';
-    }
-  });
+  elements.echoToggle.addEventListener('change', handleEchoToggle);
+  elements.echoLevel.addEventListener('input', handleEchoLevel);
+
+  // Prayer times
+  elements.prayerLocate.addEventListener('click', handlePrayerLocate);
+  elements.prayerCityForm.addEventListener('submit', handlePrayerCitySubmit);
+  elements.prayerMethod.addEventListener('change', handlePrayerMethodChange);
 
   // Guided tour
   elements.tourButton.addEventListener('click', startTour);
@@ -2030,9 +2708,22 @@ function populateSelects() {
   RECITERS.forEach((reciter) => {
     const option = document.createElement('option');
     option.value = reciter.id;
-    option.textContent = reciter.name;
+    option.textContent = reciter.note ? `${reciter.name} — ${reciter.note}` : reciter.name;
     elements.reciterSelect.append(option);
   });
+
+  elements.prayerMethod.replaceChildren();
+  PRAYER_METHODS.forEach((method) => {
+    const option = document.createElement('option');
+    option.value = String(method.id);
+    option.textContent = method.label;
+    elements.prayerMethod.append(option);
+  });
+  elements.prayerMethod.value = String(state.prayer.method);
+  if (state.prayer.location.type === 'city') {
+    elements.prayerCity.value = state.prayer.location.city;
+    elements.prayerCountry.value = state.prayer.location.country;
+  }
 
   elements.tafsirSelect.replaceChildren();
   TAFSIRS.forEach((tafsir) => {
@@ -2062,8 +2753,15 @@ function init() {
   applyScript();
   updateReciterUi();
   elements.audioPlayer.playbackRate = state.speed;
+  if (elements.echoPlayer) {
+    elements.echoPlayer.playbackRate = state.speed;
+    // Only the echo element ever requests CORS — the plain player never does.
+    elements.echoPlayer.crossOrigin = 'anonymous';
+  }
+  updateEchoUi();
   updatePlaybackUi();
   loadSurahs();
+  loadPrayerTimes();
 }
 
 init();

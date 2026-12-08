@@ -1,0 +1,100 @@
+# Al-Ghani — verified sources for the Dec 8 expansion
+
+Research notes, Dec 8, 2026 (checked live). The site currently uses the
+AlQuran Cloud API (`quran-uthmani`, `en.sahih`, `ar.alafasy`). That source
+does NOT cover three of the new features — the working sources are below.
+
+## 1. Multiple reciters — Yasser Al-Dosari is NOT in AlQuran Cloud
+
+> **CORRECTION (later on Dec 8, verified live):** this section's headline
+> claim is wrong. A Dosari edition DOES exist in AlQuran Cloud —
+> `ar.yasseraldossari`, type `surahbysurah` — it simply does not appear in
+> the format/audio edition listing that was searched. See the addendum at
+> the end of this file. The site now uses that edition for whole-surah
+> Dosari playback; the everyayah source below remains a valid per-ayah
+> alternative if per-ayah Dosari is ever wanted.
+
+Checked live Dec 8: `https://api.alquran.cloud/v1/edition/format/audio`
+lists Alafasy, Husary, Minshawi, Abdul Basit, Hudhaify, Maher Al Muaiqly,
+Shuraym, Sudais and others. A find for "Dosari" returns nothing — no
+Yasser Al-Dosari edition exists there.
+
+Working source — everyayah.com (verse-by-verse MP3s, 6,350 ayahs):
+- Folder: `Yasser_Ad-Dussary_128kbps` (note the spelling "Dussary")
+- URL pattern: `https://everyayah.com/data/Yasser_Ad-Dussary_128kbps/SSSAAA.mp3`
+  e.g. Al-Fatihah 1: `.../001001.mp3` (verified in search results)
+- Same set mirrored, with per-file MD5/SHA-256 manifests, at
+  `https://huggingface.co/datasets/maqra-project/yasser-ad-dossari-128kbps`
+- Attribution: everyayah.com asks that products using its audio link back
+  to https://everyayah.com/ — add that credit on the site.
+
+The other reciters Dawud named (Alafasy, Husary, Minshawi, Abdul Basit,
+Hudhaify, Maher Al Muaiqly, Shuraym) ARE in AlQuran Cloud as
+`ar.alafasy`, `ar.husary`, `ar.minshawi`, `ar.abdulbasitmurattal`,
+`ar.hudhaify`, `ar.mahermuaiqly`, `ar.saoodshuraym`, so they can stay on
+the current source; only Yasser Al-Dosari needs the everyayah URL pattern.
+
+## 2. Tafsir by Mufti Muhammad Shafi — NOT in AlQuran Cloud
+
+Checked live Dec 8: `https://api.alquran.cloud/v1/edition/type/tafsir`
+returns only Arabic tafsirs (Muyassar, Jalalayn, Qurtubi, Miqbas, Waseet,
+Baghawi). No Ma'ariful Quran.
+
+Working source — Quran.com API v4:
+- Tafsir list: `https://api.quran.com/api/v4/resources/tafsirs`
+- Entry: id **168**, "Ma'arif al-Qur'an", author **Mufti Muhammad Shafi**,
+  language English, slug `en-tafsir-maarif-ul-quran`
+- Verified live for 1:1:
+  `https://api.quran.com/api/v4/tafsirs/168/by_ayah/1:1` returns the full
+  English Ma'arif al-Qur'an text for that ayah.
+- Same endpoint pattern works per ayah: `/tafsirs/168/by_ayah/{surah}:{ayah}`
+
+## 3. Indo-Pak font — NOT a text edition in AlQuran Cloud
+
+Checked live Dec 8: `https://api.alquran.cloud/v1/edition/format/text`
+has no `indopak` edition (find returns nothing). Indo-Pak is a
+script + font pair, not a separate AlQuran Cloud text.
+
+Working source — Quran Foundation API v4 (same API as the tafsir):
+- Field `text_indopak_nastaleeq` (mushaf IDs 3, 6, 7), with the matching
+  font `indopak-nastaleeq-waqf-lazim-v4.2.1` — per
+  https://api-docs.quran.com/docs/tutorials/fonts/font-rendering/
+- The older `text_indopak` field is deprecated; use
+  `text_indopak_nastaleeq`. With any other font, waqf signs and
+  verse-end markers will not render correctly.
+- Alternatives if that font is hard to load: Tarteel's QUL Indopak
+  scripts (https://qul.tarteel.ai/resources/quran-script), or
+  QuranWBW's "AlQuran IndoPak" font — the latter asks for written
+  permission before distribution, so prefer the Quran Foundation font.
+
+## 4. Translations in many languages — AlQuran Cloud DOES cover this
+
+Checked live Dec 8 in the text-editions list: translations exist for
+English, Urdu (`ur.jalandhry`, `ur.jawadi`, `ur.kanzuliman`, `ur.qadri`,
+`ur.junagarhi`, `ur.maududi`, `ur.ahmedali`), French, German, Turkish,
+Russian, Persian, Hindi, Bengali, Indonesian, and more. No new source
+needed — keep the current API and add a translation picker.
+
+## Notes for the build
+
+- Ayat repeat up to 100x and speed up to 2.5x are player logic, no new
+  source needed.
+- Mic mode (listen and follow along) uses Chrome's Web Speech API and
+  needs microphone permission; voice stays in the browser.
+
+## Addendum (Dec 8, later) — Dosari edition + CDN CORS, verified live
+
+- `GET https://api.alquran.cloud/v1/surah/1/ar.yasseraldossari` returns
+  200. The edition is type `surahbysurah`: the response's top-level
+  `data.audio` is
+  `https://cdn.islamic.network/quran/audio-surah/128/ar.yasseraldossari/1.mp3`
+  and its ayahs carry NO per-ayah `audio` field. A HEAD request on that
+  URL returns 200 OK, `Content-Type: audio/mpeg`, ~1.3 MB — the file
+  plays. The site therefore offers Dosari as a whole-surah reciter.
+- CORS check on the audio CDN: `cdn.islamic.network` returns NO
+  `Access-Control-Allow-Origin` header (GET with an Origin header), and
+  an OPTIONS preflight returns 403 Forbidden. Consequence for the Echo
+  (Web Audio reverb) feature: the browser cannot route this CDN's audio
+  through Web Audio, so Echo falls back to plain playback with a note.
+  The site keeps Echo on a separate audio element with
+  `crossOrigin="anonymous"` so normal playback is never affected.
