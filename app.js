@@ -33,6 +33,11 @@ const ECHO_ON_KEY = 'alquran_echo_on';
 const ECHO_LEVEL_KEY = 'alquran_echo_level';
 const PRAYER_METHOD_KEY = 'alquran_prayer_method';
 const PRAYER_LOCATION_KEY = 'alquran_prayer_location';
+const TRANSLATION_EDITION_KEY = 'alquran_translation_edition';
+const HIFZ_LEVEL_KEY = 'alquran_hifz_level';
+const WBW_KEY = 'alquran_wbw_on';
+const BOOKMARKS_KEY = 'alquran_bookmarks';
+const AUTH_EMAIL_KEY = 'alquran_auth_email';
 
 // Reciters verified live against https://api.alquran.cloud/v1/edition/format/audio
 // AND spot-checked on surahs 1 and 36: every per-ayah edition below returns a
@@ -46,19 +51,30 @@ const PRAYER_LOCATION_KEY = 'alquran_prayer_location';
 // real. With `everyayah` set, fetchSurahAyahs synthesizes each ayah's
 // audio URL from that folder and Dosari works like every other per-ayah
 // reciter (per-ayah play, highlight, repeat, range repeat, speed, echo).
+// `echoFolder` is the reciter's EveryAyah folder, used ONLY for Echo
+// playback: everyayah.com sends `Access-Control-Allow-Origin: *`
+// (verified live with curl Origin requests — ranged GETs returned 206
+// audio/mpeg AND the ACAO header for sample files from surahs 1, 2, 36
+// and 114), so the browser CAN route those files through Web Audio,
+// unlike cdn.islamic.network. When Echo is on, playback uses the
+// EveryAyah file for the same reciter; when Echo is off, playback uses
+// the AlQuran Cloud files as before. Ibrahim Akhdar has NO folder here:
+// his EveryAyah directories hold only zip archives (no loose per-ayah
+// MP3s at the {SSS}{AAA}.mp3 pattern — checked live), so for him Echo
+// keeps the honest "unavailable for this reciter" fallback.
 const RECITERS = [
-  { id: 'ar.alafasy', name: 'Mishary Rashid Alafasy' },
-  { id: 'ar.yasseraldossari', name: 'Sheikh Yasser Al-Dosari', everyayah: 'Yasser_Ad-Dussary_128kbps' },
-  { id: 'ar.husary', name: 'Mahmoud Khalil Al-Husary' },
-  { id: 'ar.minshawi', name: 'Mohamed Siddiq El-Minshawi' },
-  { id: 'ar.abdulbasitmurattal', name: 'Abdul Basit' },
-  { id: 'ar.hudhaify', name: 'Ali Al-Hudhaify' },
-  { id: 'ar.mahermuaiqly', name: 'Maher Al Muaiqly' },
-  { id: 'ar.saoodshuraym', name: 'Saood ash-Shuraym' },
-  { id: 'ar.ahmedajamy', name: 'Ahmed ibn Ali al-Ajamy' },
-  { id: 'ar.hanirifai', name: 'Hani ar-Rifai' },
-  { id: 'ar.abdullahbasfar', name: 'Abdullah Basfar' },
-  { id: 'ar.muhammadjibreel', name: 'Muhammad Jibreel' },
+  { id: 'ar.alafasy', name: 'Mishary Rashid Alafasy', echoFolder: 'Alafasy_128kbps' },
+  { id: 'ar.yasseraldossari', name: 'Sheikh Yasser Al-Dosari', everyayah: 'Yasser_Ad-Dussary_128kbps', echoFolder: 'Yasser_Ad-Dussary_128kbps' },
+  { id: 'ar.husary', name: 'Mahmoud Khalil Al-Husary', echoFolder: 'Husary_128kbps' },
+  { id: 'ar.minshawi', name: 'Mohamed Siddiq El-Minshawi', echoFolder: 'Minshawy_Murattal_128kbps' },
+  { id: 'ar.abdulbasitmurattal', name: 'Abdul Basit', echoFolder: 'Abdul_Basit_Murattal_192kbps' },
+  { id: 'ar.hudhaify', name: 'Ali Al-Hudhaify', echoFolder: 'Hudhaify_128kbps' },
+  { id: 'ar.mahermuaiqly', name: 'Maher Al Muaiqly', echoFolder: 'MaherAlMuaiqly128kbps' },
+  { id: 'ar.saoodshuraym', name: 'Saood ash-Shuraym', echoFolder: 'Saood_ash-Shuraym_128kbps' },
+  { id: 'ar.ahmedajamy', name: 'Ahmed ibn Ali al-Ajamy', echoFolder: 'ahmed_ibn_ali_al_ajamy_128kbps' },
+  { id: 'ar.hanirifai', name: 'Hani ar-Rifai', echoFolder: 'Hani_Rifai_192kbps' },
+  { id: 'ar.abdullahbasfar', name: 'Abdullah Basfar', echoFolder: 'Abdullah_Basfar_192kbps' },
+  { id: 'ar.muhammadjibreel', name: 'Muhammad Jibreel', echoFolder: 'Muhammad_Jibreel_128kbps' },
   { id: 'ar.ibrahimakhbar', name: 'Ibrahim Akhdar' }
 ];
 const FALLBACK_RECITER = 'ar.alafasy';
@@ -80,6 +96,31 @@ const TAFSIRS = [
 // /v1/edition/format/text), so both script modes read the Uthmani text;
 // "Indo-Pak" mode switches the Arabic typeface to Noto Nastaliq Urdu.
 const TEXT_EDITION_BY_SCRIPT = { uthmani: 'quran-uthmani', indopak: 'quran-uthmani' };
+
+// Translation editions, verified live against
+// https://api.alquran.cloud/v1/edition/format/text (every identifier
+// below appears in that response as type "translation"), and
+// spot-checked for real text: ur.jalandhry on surah 1 and fa.fooladvand
+// on surah 36. `rtl` editions (Urdu, Persian) render right-to-left.
+// en.sahih (Saheeh International) stays the default.
+const TRANSLATIONS = [
+  { id: 'en.sahih', label: 'English — Saheeh International', short: 'Saheeh International', lang: 'en', rtl: false },
+  { id: 'en.asad', label: 'English — Muhammad Asad', short: 'Muhammad Asad', lang: 'en', rtl: false },
+  { id: 'en.pickthall', label: 'English — Pickthall', short: 'Pickthall', lang: 'en', rtl: false },
+  { id: 'ur.jalandhry', label: 'Urdu — Fateh Muhammad Jalandhry', short: 'Urdu · Jalandhry', lang: 'ur', rtl: true },
+  { id: 'bn.bengali', label: 'Bengali — Muhiuddin Khan', short: 'Bengali · Muhiuddin Khan', lang: 'bn', rtl: false },
+  { id: 'fr.hamidullah', label: 'French — Muhammad Hamidullah', short: 'French · Hamidullah', lang: 'fr', rtl: false },
+  { id: 'tr.diyanet', label: 'Turkish — Diyanet İşleri', short: 'Turkish · Diyanet', lang: 'tr', rtl: false },
+  { id: 'id.indonesian', label: 'Indonesian — Bahasa Indonesia', short: 'Indonesian', lang: 'id', rtl: false },
+  { id: 'fa.fooladvand', label: 'Persian — Mohammad Mahdi Fooladvand', short: 'Persian · Fooladvand', lang: 'fa', rtl: true },
+  { id: 'hi.farooq', label: 'Hindi — Muhammad Farooq Khan', short: 'Hindi · Farooq Khan', lang: 'hi', rtl: false },
+  { id: 'ru.kuliev', label: 'Russian — Elmir Kuliev', short: 'Russian · Kuliev', lang: 'ru', rtl: false }
+];
+const DEFAULT_TRANSLATION = 'en.sahih';
+
+function currentTranslation() {
+  return TRANSLATIONS.find((item) => item.id === state.translationEdition) || TRANSLATIONS[0];
+}
 
 // Prayer times come from the Aladhan API (free, no key). Method ids follow
 // Aladhan's calculation-method numbering.
@@ -161,6 +202,32 @@ const elements = {
   fontIncrease: document.getElementById('fontIncrease'),
   fontSizeValue: document.getElementById('fontSizeValue'),
   translationToggle: document.getElementById('translationToggle'),
+  translationSelect: document.getElementById('translationSelect'),
+  hifzToggle: document.getElementById('hifzToggle'),
+  hifzLevel: document.getElementById('hifzLevel'),
+  hifzRevealAll: document.getElementById('hifzRevealAll'),
+  hifzHideAll: document.getElementById('hifzHideAll'),
+  wbwToggle: document.getElementById('wbwToggle'),
+  wbwStatus: document.getElementById('wbwStatus'),
+  wbwPopup: document.getElementById('wbwPopup'),
+  wbwPopupWord: document.getElementById('wbwPopupWord'),
+  wbwPopupTranslit: document.getElementById('wbwPopupTranslit'),
+  wbwPopupGloss: document.getElementById('wbwPopupGloss'),
+  downloadAudioButton: document.getElementById('downloadAudioButton'),
+  downloadStatus: document.getElementById('downloadStatus'),
+  dailyAyahCard: document.getElementById('dailyAyahCard'),
+  dailyAyahArabic: document.getElementById('dailyAyahArabic'),
+  dailyAyahTranslation: document.getElementById('dailyAyahTranslation'),
+  dailyAyahRef: document.getElementById('dailyAyahRef'),
+  dailyAyahOpen: document.getElementById('dailyAyahOpen'),
+  dailyAyahShare: document.getElementById('dailyAyahShare'),
+  bookmarksSection: document.getElementById('bookmarksSection'),
+  bookmarksList: document.getElementById('bookmarksList'),
+  bookmarksSyncNote: document.getElementById('bookmarksSyncNote'),
+  quranSearchForm: document.getElementById('quranSearchForm'),
+  quranSearchInput: document.getElementById('quranSearchInput'),
+  quranSearchStatus: document.getElementById('quranSearchStatus'),
+  quranSearchResults: document.getElementById('quranSearchResults'),
   audioPlayer: document.getElementById('audioPlayer'),
   noticeOverlay: document.getElementById('noticeOverlay'),
   noticeUnderstand: document.getElementById('noticeUnderstand'),
@@ -199,6 +266,25 @@ const elements = {
   verifyAlert: document.getElementById('verifyAlert'),
   verifyEmail: document.getElementById('verifyEmail'),
   resendButton: document.getElementById('resendButton'),
+  forgotPasswordLink: document.getElementById('forgotPasswordLink'),
+  resetView: document.getElementById('resetView'),
+  resetForm: document.getElementById('resetForm'),
+  resetEmail: document.getElementById('resetEmail'),
+  resetMessage: document.getElementById('resetMessage'),
+  resetSubmit: document.getElementById('resetSubmit'),
+  resetBackButton: document.getElementById('resetBackButton'),
+  resetConfirm: document.getElementById('resetConfirm'),
+  resetDoneButton: document.getElementById('resetDoneButton'),
+  recoveryView: document.getElementById('recoveryView'),
+  recoveryForm: document.getElementById('recoveryForm'),
+  recoveryPassword: document.getElementById('recoveryPassword'),
+  recoveryPasswordToggle: document.getElementById('recoveryPasswordToggle'),
+  recoveryPasswordHint: document.getElementById('recoveryPasswordHint'),
+  recoveryPasswordConfirm: document.getElementById('recoveryPasswordConfirm'),
+  recoveryMessage: document.getElementById('recoveryMessage'),
+  recoverySubmit: document.getElementById('recoverySubmit'),
+  recoverySuccess: document.getElementById('recoverySuccess'),
+  recoveryContinueButton: document.getElementById('recoveryContinueButton'),
   accountDetails: document.getElementById('accountDetails'),
   accountDetailEmail: document.getElementById('accountDetailEmail'),
   accountDetailSince: document.getElementById('accountDetailSince'),
@@ -275,6 +361,18 @@ function readEchoLevelSetting() {
   return Number.isFinite(value) && value >= 0 && value <= 100 ? value : 35;
 }
 
+function readTranslationSetting() {
+  const saved = storageGet(TRANSLATION_EDITION_KEY);
+  return TRANSLATIONS.some((item) => item.id === saved) ? saved : DEFAULT_TRANSLATION;
+}
+
+const HIFZ_LEVELS = ['first-letter', 'blur', 'hidden'];
+
+function readHifzLevelSetting() {
+  const saved = storageGet(HIFZ_LEVEL_KEY);
+  return HIFZ_LEVELS.includes(saved) ? saved : 'first-letter';
+}
+
 function readPrayerMethodSetting() {
   const value = Number(storageGet(PRAYER_METHOD_KEY));
   return PRAYER_METHODS.some((method) => method.id === value) ? value : 2;
@@ -312,6 +410,7 @@ const state = {
   rangeBlock: 0,
   fontScale: readNumberSetting(FONT_SCALE_KEY, 1),
   translationVisible: readBooleanSetting(TRANSLATION_KEY, true),
+  translationEdition: readTranslationSetting(),
   reciter: readReciterSetting(),
   repeatCount: readRepeatSetting(),
   speed: readSpeedSetting(),
@@ -350,7 +449,31 @@ const state = {
     mistakes: [],
     committed: null,
     startOffset: 0,
-    followAyah: null
+    followAyah: null,
+    matchedSet: new Set(),
+    lastAnalysis: null,
+    pending: []
+  },
+  // Hifz (memorization) mode: `on` and the revealed-word set are
+  // per-session only; just the chosen hide level persists.
+  hifz: {
+    on: false,
+    level: readHifzLevelSetting(),
+    revealed: new Map()
+  },
+  // Word-by-word glosses (Quran.com API): per-surah cache of
+  // ayahNumber -> [{ text, gloss, translit }] in API word order.
+  wbw: {
+    on: readBooleanSetting(WBW_KEY, false),
+    cache: new Map(),
+    loading: false
+  },
+  // Bookmarks collection ({ surah, ayah, note, created_at }) — the
+  // last-read star keeps its old meaning too; see the bookmarks section.
+  bookmarks: [],
+  dailyAyah: null,
+  audioDownloads: {
+    busy: false
   }
 };
 
@@ -410,6 +533,27 @@ function everyAyahUrl(folder, surahNumber, ayahNumber) {
   return `https://everyayah.com/data/${folder}/${pad(surahNumber)}${pad(ayahNumber)}.mp3`;
 }
 
+// Echo sources: the EveryAyah folder for a reciter, or null when that
+// reciter has no CORS-verified per-ayah source there.
+function reciterEchoFolder(id) {
+  const reciter = RECITERS.find((item) => item.id === id);
+  return reciter && reciter.echoFolder ? reciter.echoFolder : null;
+}
+
+function currentEchoFolder() {
+  return reciterEchoFolder(state.reciter);
+}
+
+function ayahEchoUrl(ayah) {
+  const folder = currentEchoFolder();
+  if (!folder || !state.currentSurah || !ayah) return '';
+  return everyAyahUrl(folder, state.currentSurah.number, ayah.numberInSurah);
+}
+
+function echoUnavailableNote() {
+  return `Echo isn't available for ${reciterName(state.reciter)} yet — playing without echo.`;
+}
+
 function isSurahFileReciter(id) {
   const reciter = RECITERS.find((item) => item.id === id);
   return Boolean(reciter && reciter.surahFile);
@@ -435,7 +579,7 @@ function currentTafsir() {
 
 function buildEditions(reciterId) {
   const textEdition = TEXT_EDITION_BY_SCRIPT[state.script] || 'quran-uthmani';
-  return `${textEdition},en.sahih,${reciterId}`;
+  return `${textEdition},${state.translationEdition},${reciterId}`;
 }
 
 function setStatus(element, message, options = {}) {
@@ -495,6 +639,8 @@ async function loadSurahs() {
     elements.homeStatus.hidden = true;
     renderSurahList();
     updateContinueCard();
+    renderBookmarksList();
+    loadDailyAyah();
   } catch (error) {
     renderSurahList();
     setStatus(elements.homeStatus, 'We could not load the surah list. Please check your connection and try again.', {
@@ -640,7 +786,7 @@ function mergeEditions(editions) {
 }
 
 async function fetchSurahAyahs(surahNumber) {
-  const cacheKey = `${surahNumber}|${state.reciter}`;
+  const cacheKey = `${surahNumber}|${state.reciter}|${state.translationEdition}`;
   const cached = state.surahCache.get(cacheKey);
   if (cached) return cached;
 
@@ -797,25 +943,48 @@ function renderAyahs() {
     bookmarkButton.setAttribute('aria-pressed', 'false');
     bookmarkButton.addEventListener('click', () => toggleBookmark(ayah.numberInSurah));
 
+    if (state.hifz.on) {
+      const revealButton = document.createElement('button');
+      revealButton.type = 'button';
+      revealButton.className = 'ayah-action ayah-hifz-reveal';
+      revealButton.textContent = '👁';
+      revealButton.title = 'Reveal this ayah';
+      revealButton.setAttribute('aria-label', `Reveal ayah ${ayah.numberInSurah}`);
+      revealButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        revealHifzAyah(index);
+      });
+      actions.append(revealButton);
+    }
+
     actions.append(playButton, micButton, bookmarkButton);
     top.append(badge, actions);
 
-    // Click-to-follow (Mic mode on): clicking the ayah moves the follow
-    // position to it, and clicking a word starts from that word. Buttons
-    // keep their own behavior.
+    // Word / ayah clicks, in priority order (buttons keep their own
+    // behavior):
+    // - Hifz on: tapping a still-hidden word reveals just that word.
+    // - Mic on: clicking the ayah moves the follow position to it, and
+    //   clicking a word starts following from that word.
+    // - Word-by-word on: tapping a word opens its gloss popup.
     article.addEventListener('click', (event) => {
-      if (!state.mic.on) return;
       if (event.target.closest('button')) return;
       const wordSpan = event.target.closest('.word');
+      let wordIndex = -1;
       if (wordSpan && article.contains(wordSpan)) {
-        const spans = Array.from(article.querySelectorAll('.word'));
-        const wordIndex = spans.indexOf(wordSpan);
-        if (wordIndex >= 0) {
-          jumpMicToAyah(index, wordIndex);
-          return;
-        }
+        wordIndex = Array.from(article.querySelectorAll('.word')).indexOf(wordSpan);
       }
-      jumpMicToAyah(index);
+      if (state.hifz.on && wordIndex >= 0 && !isHifzWordRevealed(index, wordIndex)) {
+        revealHifzWord(index, wordIndex);
+        return;
+      }
+      if (state.mic.on) {
+        if (wordIndex >= 0) jumpMicToAyah(index, wordIndex);
+        else jumpMicToAyah(index);
+        return;
+      }
+      if (state.wbw.on && wordIndex >= 0) {
+        showWbwPopup(wordSpan, index, wordIndex);
+      }
     });
 
     const displayText = ayahDisplayText(surah, ayah);
@@ -826,25 +995,44 @@ function renderAyahs() {
     arabic.className = 'arabic-text';
     arabic.lang = 'ar';
     arabic.dir = 'rtl';
-    if (state.mic.on) {
-      ayah.micPairs.forEach((pair) => {
+    if (needsWordSpans()) {
+      arabic.classList.toggle('wbw-on', state.wbw.on);
+      ayah.micPairs.forEach((pair, wordIndex) => {
         const span = document.createElement('span');
         span.className = 'word';
+        span.dataset.wordIndex = String(wordIndex);
         span.textContent = pair.raw;
         arabic.append(span, document.createTextNode(' '));
       });
+      const spans = arabic.querySelectorAll('.word');
       // Re-apply any mistakes already recorded for this ayah this session
       // (renderAyahs can run again mid-session, e.g. toggling tafsir).
-      applyMistakeClasses(arabic.querySelectorAll('.word'), index);
+      applyMistakeClasses(spans, index);
     } else {
       arabic.textContent = displayText;
     }
 
     article.append(top, arabic);
 
+    // Hifz painting and word-by-word glosses look the word spans up on
+    // the article, so they must run only AFTER the Arabic element (and
+    // its spans) has been attached to it.
+    if (needsWordSpans()) {
+      if (state.hifz.on) applyHifzToCard(article, index);
+      if (state.wbw.on) attachWbwGlosses(article, ayah, index);
+    }
+
     if (ayah.translation) {
       const translation = document.createElement('p');
       translation.className = 'translation-text';
+      const edition = currentTranslation();
+      if (edition.rtl) {
+        translation.classList.add('translation-rtl');
+        translation.setAttribute('dir', 'rtl');
+      } else {
+        translation.setAttribute('dir', 'ltr');
+      }
+      translation.setAttribute('lang', edition.lang);
       translation.textContent = ayah.translation;
       article.append(translation);
     }
@@ -872,8 +1060,13 @@ function renderAyahs() {
   populateRangeControls();
   updatePlaybackUi();
   observeAyahs();
-  if (state.mic.on) markMicActiveCard(false);
+  if (state.mic.on) {
+    markMicActiveCard(false);
+    highlightMicWords();
+  }
   if (state.tafsirOn) loadTafsir();
+  if (state.wbw.on) ensureWbwData();
+  updateDownloadUi();
   updatePageNav();
 }
 
@@ -903,13 +1096,227 @@ function markBookmarkedAyah() {
 
 function toggleBookmark(ayahNumber) {
   if (!state.currentSurah) return;
+  const surahNumber = state.currentSurah.number;
   const saved = getLastRead();
-  if (saved && saved.surah === state.currentSurah.number && saved.ayah === ayahNumber) {
+  if (saved && saved.surah === surahNumber && saved.ayah === ayahNumber) {
     clearLastRead();
+    removeBookmarkEntry(surahNumber, ayahNumber);
   } else {
-    saveLastRead(state.currentSurah.number, ayahNumber);
+    saveLastRead(surahNumber, ayahNumber);
+    addBookmarkEntry(surahNumber, ayahNumber);
     scrollToAyah(ayahNumber, 'smooth');
   }
+}
+
+/* ---------------- Bookmarks collection, notes & Supabase sync --------
+   The star keeps its original last-read meaning (above) AND maintains
+   a bookmarks collection (alquran_bookmarks) shown in the home
+   Bookmarks view, where each entry can carry a note. Signed out,
+   everything is local-only, exactly as before. Signed in, the
+   collection syncs with the Supabase `bookmarks` table (see
+   supabase-bookmarks.sql — the table is created by a separate
+   dashboard step; until it exists, the remote calls fail quietly and
+   local behavior is unaffected):
+   - on sign-in, remote rows merge with local ones and local-only
+     entries upload;
+   - add / remove / note edits write through immediately. */
+
+function loadLocalBookmarks() {
+  try {
+    const saved = JSON.parse(storageGet(BOOKMARKS_KEY));
+    if (Array.isArray(saved)) {
+      return saved
+        .filter((entry) => entry && Number.isInteger(entry.surah) && Number.isInteger(entry.ayah))
+        .map((entry) => ({
+          surah: entry.surah,
+          ayah: entry.ayah,
+          note: typeof entry.note === 'string' ? entry.note : '',
+          created_at: entry.created_at || null
+        }));
+    }
+  } catch (error) {
+    // Fall through to the seed.
+  }
+  // First run of the collection: seed it with the existing last-read
+  // bookmark so it shows up in the Bookmarks view.
+  const lastRead = getLastRead();
+  return lastRead ? [{ surah: lastRead.surah, ayah: lastRead.ayah, note: '', created_at: null }] : [];
+}
+
+function persistLocalBookmarks() {
+  storageSet(BOOKMARKS_KEY, JSON.stringify(state.bookmarks));
+}
+
+function findBookmark(surah, ayah) {
+  return state.bookmarks.find((entry) => entry.surah === surah && entry.ayah === ayah) || null;
+}
+
+function bookmarksTable() {
+  if (!authState.configured || !authState.client || !authState.user) return null;
+  try {
+    return authState.client.from('bookmarks');
+  } catch (error) {
+    return null;
+  }
+}
+
+async function remoteUpsertBookmark(entry) {
+  const table = bookmarksTable();
+  if (!table || !authState.user) return;
+  try {
+    await table.upsert(
+      { user_id: authState.user.id, surah: entry.surah, ayah: entry.ayah, note: entry.note || '' },
+      { onConflict: 'user_id,surah,ayah' }
+    );
+  } catch (error) {
+    // Table may not exist yet (dashboard step) — local copy is safe.
+  }
+}
+
+async function remoteDeleteBookmark(surah, ayah) {
+  const table = bookmarksTable();
+  if (!table || !authState.user) return;
+  try {
+    await table.delete()
+      .eq('user_id', authState.user.id)
+      .eq('surah', surah)
+      .eq('ayah', ayah);
+  } catch (error) {
+    // Local removal already happened; see remoteUpsertBookmark.
+  }
+}
+
+async function remoteUpdateBookmarkNote(surah, ayah, note) {
+  const table = bookmarksTable();
+  if (!table || !authState.user) return;
+  try {
+    await table.update({ note })
+      .eq('user_id', authState.user.id)
+      .eq('surah', surah)
+      .eq('ayah', ayah);
+  } catch (error) {
+    // Local note already saved; see remoteUpsertBookmark.
+  }
+}
+
+function addBookmarkEntry(surah, ayah, note = '', options = {}) {
+  let entry = findBookmark(surah, ayah);
+  if (!entry) {
+    entry = { surah, ayah, note: note || '', created_at: new Date().toISOString() };
+    state.bookmarks.push(entry);
+  } else if (note && !entry.note) {
+    entry.note = note;
+  }
+  persistLocalBookmarks();
+  renderBookmarksList();
+  if (!options.skipRemote) remoteUpsertBookmark(entry);
+  return entry;
+}
+
+function removeBookmarkEntry(surah, ayah, options = {}) {
+  const before = state.bookmarks.length;
+  state.bookmarks = state.bookmarks.filter((entry) => !(entry.surah === surah && entry.ayah === ayah));
+  if (state.bookmarks.length === before) return;
+  persistLocalBookmarks();
+  renderBookmarksList();
+  markBookmarkedAyah();
+  if (!options.skipRemote) remoteDeleteBookmark(surah, ayah);
+}
+
+function setBookmarkNote(surah, ayah, note) {
+  const entry = findBookmark(surah, ayah);
+  if (!entry) return;
+  entry.note = note;
+  persistLocalBookmarks();
+  remoteUpdateBookmarkNote(surah, ayah, note);
+}
+
+// Merge on sign-in: union of local + remote by (surah, ayah); a note
+// survives from whichever side has one (remote wins a true conflict);
+// local-only entries upload. Runs once per signed-in user per session.
+async function syncBookmarksOnSignIn() {
+  const table = bookmarksTable();
+  if (!table || !authState.user) return;
+  if (authState.syncedUserId === authState.user.id) return;
+  authState.syncedUserId = authState.user.id;
+  try {
+    const { data, error } = await table.select('surah, ayah, note, created_at');
+    if (error) throw error;
+    const remote = Array.isArray(data) ? data : [];
+    const remoteKeys = new Set(remote.map((entry) => `${entry.surah}:${entry.ayah}`));
+    remote.forEach((entry) => {
+      const local = findBookmark(entry.surah, entry.ayah);
+      if (!local) {
+        state.bookmarks.push({
+          surah: entry.surah,
+          ayah: entry.ayah,
+          note: entry.note || '',
+          created_at: entry.created_at || null
+        });
+      } else if (!local.note && entry.note) {
+        local.note = entry.note;
+      }
+    });
+    persistLocalBookmarks();
+    renderBookmarksList();
+    // Upload the local-only entries (first sign-in migration).
+    for (const entry of state.bookmarks) {
+      if (!remoteKeys.has(`${entry.surah}:${entry.ayah}`)) {
+        // eslint-disable-next-line no-await-in-loop
+        await remoteUpsertBookmark(entry);
+      }
+    }
+  } catch (error) {
+    // Table missing or offline: local bookmarks keep working; the
+    // merge simply happens on a later sign-in.
+    authState.syncedUserId = null;
+  }
+}
+
+function renderBookmarksList() {
+  if (!elements.bookmarksSection || !elements.bookmarksList) return;
+  const entries = state.bookmarks.slice().sort((a, b) => a.surah - b.surah || a.ayah - b.ayah);
+  elements.bookmarksSection.hidden = entries.length === 0;
+  elements.bookmarksSyncNote.textContent = authState.user
+    ? 'Bookmarks sync to your account.'
+    : 'Bookmarks are saved on this device. Sign in to sync them to your account.';
+  elements.bookmarksList.replaceChildren();
+  entries.forEach((entry) => {
+    const surah = state.surahs.find((item) => item.number === entry.surah);
+    const row = document.createElement('div');
+    row.className = 'bookmark-row';
+
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.className = 'bookmark-jump';
+    jump.textContent = surah
+      ? `Surah ${entry.surah} · ${surah.englishName} — Ayah ${entry.ayah}`
+      : `Surah ${entry.surah} — Ayah ${entry.ayah}`;
+    jump.addEventListener('click', () => openSurah(entry.surah, entry.ayah));
+
+    const noteInput = document.createElement('input');
+    noteInput.type = 'text';
+    noteInput.className = 'bookmark-note-input';
+    noteInput.placeholder = 'Add a note…';
+    noteInput.value = entry.note || '';
+    noteInput.setAttribute('aria-label', `Note for Surah ${entry.surah}, Ayah ${entry.ayah}`);
+
+    const saveNote = document.createElement('button');
+    saveNote.type = 'button';
+    saveNote.className = 'button button-quiet bookmark-note-save';
+    saveNote.textContent = 'Save note';
+    saveNote.addEventListener('click', () => setBookmarkNote(entry.surah, entry.ayah, noteInput.value.trim()));
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'button button-quiet bookmark-remove';
+    remove.textContent = 'Remove';
+    remove.setAttribute('aria-label', `Remove bookmark for Surah ${entry.surah}, Ayah ${entry.ayah}`);
+    remove.addEventListener('click', () => removeBookmarkEntry(entry.surah, entry.ayah));
+
+    row.append(jump, noteInput, saveNote, remove);
+    elements.bookmarksList.append(row);
+  });
 }
 
 function scrollToAyah(ayahNumber, behavior = 'smooth') {
@@ -1073,12 +1480,276 @@ function setMushaf(id) {
   }
 }
 
+/* ---------------- Hifz mode (memorization) ----------------
+   When on, the Arabic words of the open surah are hidden at the chosen
+   level and revealed word by word:
+   - 'first-letter': only the first letter of each word shows.
+   - 'blur': words are blurred until tapped.
+   - 'hidden': words are invisible until tapped.
+   Reveals are per-session (state.hifz.revealed maps a state.ayahs index
+   to a Set of word indices); only the level persists. While Mic mode is
+   also on, words Mic mode matches are revealed automatically (see
+   processMicTranscript); missed words stay hidden until tapped. */
+
+function needsWordSpans() {
+  return state.mic.on || state.hifz.on || state.wbw.on;
+}
+
+function isHifzWordRevealed(ayahIndex, wordIndex) {
+  const set = state.hifz.revealed.get(ayahIndex);
+  return Boolean(set && set.has(wordIndex));
+}
+
+function markHifzWordRevealed(ayahIndex, wordIndex) {
+  let set = state.hifz.revealed.get(ayahIndex);
+  if (!set) {
+    set = new Set();
+    state.hifz.revealed.set(ayahIndex, set);
+  }
+  set.add(wordIndex);
+}
+
+// Set just the word text of a span, preserving a word-by-word gloss
+// child element when one is attached.
+function setSpanWordText(span, text) {
+  const gloss = span.querySelector('.wbw-gloss');
+  if (!gloss) {
+    if (span.textContent !== text) span.textContent = text;
+    return;
+  }
+  if (span.firstChild && span.firstChild.nodeType === 3) {
+    if (span.firstChild.textContent !== text) span.firstChild.textContent = text;
+  }
+}
+
+// Paint one word span for the current hifz state: hidden words carry the
+// level's class (and, at the first-letter level, truncated text); a
+// revealed word always shows its full text with no hiding class.
+function paintHifzSpan(span, ayahIndex, wordIndex) {
+  const ayah = state.ayahs[ayahIndex];
+  if (!ayah || !ayah.micPairs || !ayah.micPairs[wordIndex]) return;
+  const raw = ayah.micPairs[wordIndex].raw;
+  const revealed = !state.hifz.on || isHifzWordRevealed(ayahIndex, wordIndex);
+  span.classList.toggle('hifz-blur', state.hifz.on && !revealed && state.hifz.level === 'blur');
+  span.classList.toggle('hifz-hidden-word', state.hifz.on && !revealed && state.hifz.level === 'hidden');
+  if (state.hifz.on && !revealed && state.hifz.level === 'first-letter') {
+    setSpanWordText(span, `${raw.charAt(0)}…`);
+  } else {
+    setSpanWordText(span, raw);
+  }
+  // Glosses stay hidden while the word itself is hidden.
+  const gloss = span.querySelector('.wbw-gloss');
+  if (gloss) gloss.style.visibility = state.hifz.on && !revealed ? 'hidden' : '';
+}
+
+function applyHifzToCard(card, ayahIndex) {
+  card.querySelectorAll('.word').forEach((span, wordIndex) => {
+    paintHifzSpan(span, ayahIndex, wordIndex);
+  });
+}
+
+function applyHifzStyling() {
+  document.querySelectorAll('.ayah-card').forEach((card) => {
+    const ayahNumber = Number(card.dataset.ayah);
+    const ayahIndex = state.ayahs.findIndex((ayah) => ayah.numberInSurah === ayahNumber);
+    if (ayahIndex >= 0) applyHifzToCard(card, ayahIndex);
+  });
+}
+
+function revealHifzWord(ayahIndex, wordIndex) {
+  markHifzWordRevealed(ayahIndex, wordIndex);
+  const ayah = state.ayahs[ayahIndex];
+  if (!ayah) return;
+  const card = document.getElementById(`ayah-${ayah.numberInSurah}`);
+  if (!card) return;
+  const span = card.querySelectorAll('.word')[wordIndex];
+  if (span) paintHifzSpan(span, ayahIndex, wordIndex);
+}
+
+function revealHifzAyah(ayahIndex) {
+  const ayah = state.ayahs[ayahIndex];
+  if (!ayah || !ayah.micPairs) return;
+  ayah.micPairs.forEach((pair, wordIndex) => markHifzWordRevealed(ayahIndex, wordIndex));
+  const card = document.getElementById(`ayah-${ayah.numberInSurah}`);
+  if (card) applyHifzToCard(card, ayahIndex);
+}
+
+function revealAllHifz() {
+  state.ayahs.forEach((ayah, ayahIndex) => {
+    (ayah.micPairs || []).forEach((pair, wordIndex) => markHifzWordRevealed(ayahIndex, wordIndex));
+  });
+  applyHifzStyling();
+}
+
+function hideAllHifz() {
+  state.hifz.revealed.clear();
+  applyHifzStyling();
+}
+
+function updateHifzUi() {
+  elements.hifzToggle.setAttribute('aria-pressed', String(state.hifz.on));
+  elements.hifzToggle.textContent = state.hifz.on ? '🧠 Hifz mode: On' : '🧠 Hifz mode';
+  elements.hifzLevel.value = state.hifz.level;
+  elements.hifzRevealAll.disabled = !state.hifz.on;
+  elements.hifzHideAll.disabled = !state.hifz.on;
+}
+
+function setHifzOn(on) {
+  state.hifz.on = on;
+  if (!on) state.hifz.revealed.clear();
+  hideWbwPopup();
+  updateHifzUi();
+  if (state.currentSurah && state.ayahs.length) renderAyahs();
+}
+
+function handleHifzLevelChange() {
+  const level = elements.hifzLevel.value;
+  if (!HIFZ_LEVELS.includes(level)) return;
+  state.hifz.level = level;
+  storageSet(HIFZ_LEVEL_KEY, level);
+  if (state.hifz.on) applyHifzStyling();
+}
+
+/* ---------------- Word by word (Quran.com API) ----------------
+   Per-word English glosses + transliteration from
+   GET /v4/verses/by_chapter/{n}?words=true&word_fields=text_uthmani,
+   translation,transliteration (verified live: each verse carries
+   `words[]` with char_type_name 'word' entries holding text_uthmani,
+   translation.text and transliteration.text; 'end' entries are the
+   ayah-end markers and are filtered out). Fetched per surah (paged at
+   50 verses), cached in memory for the session.
+   Segmentation note: the API's word split usually matches our text
+   split word-for-word; where the counts for an ayah differ, glosses
+   are NOT guessed — the ayah gets a small "word-by-word unavailable"
+   note instead (degrade gracefully). */
+
+async function fetchWbwSurah(surahNumber) {
+  const verses = new Map();
+  let page = 1;
+  let totalPages = 1;
+  do {
+    const url = `${QURAN_API_BASE}/verses/by_chapter/${surahNumber}?words=true`
+      + `&word_fields=text_uthmani,translation,transliteration&per_page=50&page=${page}`;
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Request failed with ${response.status}`);
+    const payload = await response.json();
+    (payload.verses || []).forEach((verse) => {
+      const words = (verse.words || [])
+        .filter((word) => word.char_type_name === 'word')
+        .map((word) => ({
+          text: word.text_uthmani || word.text || '',
+          gloss: (word.translation && word.translation.text) || '',
+          translit: (word.transliteration && word.transliteration.text) || ''
+        }));
+      verses.set(verse.verse_number, words);
+    });
+    totalPages = (payload.pagination && payload.pagination.total_pages) || 1;
+    page += 1;
+  } while (page <= totalPages);
+  return verses;
+}
+
+async function ensureWbwData() {
+  if (!state.wbw.on || !state.currentSurah) return;
+  const surahNumber = state.currentSurah.number;
+  if (state.wbw.cache.has(surahNumber) || state.wbw.loading) return;
+  state.wbw.loading = true;
+  elements.wbwStatus.textContent = 'Loading word-by-word…';
+  try {
+    const verses = await fetchWbwSurah(surahNumber);
+    state.wbw.cache.set(surahNumber, verses);
+    elements.wbwStatus.textContent = '';
+    if (state.wbw.on && state.currentSurah && state.currentSurah.number === surahNumber) {
+      renderAyahs();
+    }
+  } catch (error) {
+    elements.wbwStatus.textContent = 'Word-by-word could not be loaded.';
+  } finally {
+    state.wbw.loading = false;
+  }
+}
+
+// The API words for an ayah, but only when they line up 1:1 with our
+// rendered word spans; otherwise null (segmentation differs).
+function wbwWordsFor(ayah) {
+  if (!state.currentSurah || !ayah) return null;
+  const verses = state.wbw.cache.get(state.currentSurah.number);
+  if (!verses) return null;
+  const words = verses.get(ayah.numberInSurah);
+  if (!words || !ayah.micPairs || words.length !== ayah.micPairs.length) return null;
+  return words;
+}
+
+function attachWbwGlosses(article, ayah, ayahIndex) {
+  const words = wbwWordsFor(ayah);
+  const spans = article.querySelectorAll('.word');
+  if (!words) {
+    // Data loaded but this ayah's segmentation differs (or no data):
+    // say so once, at ayah level, instead of misaligning glosses.
+    if (state.currentSurah && state.wbw.cache.has(state.currentSurah.number)) {
+      const note = document.createElement('p');
+      note.className = 'wbw-note';
+      note.textContent = 'Word-by-word is not available for this ayah.';
+      article.append(note);
+    }
+    return;
+  }
+  spans.forEach((span, wordIndex) => {
+    const gloss = document.createElement('span');
+    gloss.className = 'wbw-gloss';
+    gloss.textContent = words[wordIndex].gloss;
+    // A word still hidden by Hifz keeps its gloss hidden too.
+    if (state.hifz.on && !isHifzWordRevealed(ayahIndex, wordIndex)) {
+      gloss.style.visibility = 'hidden';
+    }
+    span.append(gloss);
+  });
+}
+
+function showWbwPopup(span, ayahIndex, wordIndex) {
+  const ayah = state.ayahs[ayahIndex];
+  const words = wbwWordsFor(ayah);
+  if (!words || !words[wordIndex] || !span) return;
+  const entry = words[wordIndex];
+  elements.wbwPopupWord.textContent = entry.text || ayah.micPairs[wordIndex].raw;
+  elements.wbwPopupTranslit.textContent = entry.translit || '';
+  elements.wbwPopupGloss.textContent = entry.gloss || '';
+  elements.wbwPopup.hidden = false;
+  const rect = span.getBoundingClientRect();
+  const popup = elements.wbwPopup;
+  const width = Math.min(280, window.innerWidth - 24);
+  let left = rect.left + rect.width / 2 - width / 2;
+  left = Math.min(Math.max(12, left), Math.max(12, window.innerWidth - width - 12));
+  popup.style.width = `${width}px`;
+  popup.style.left = `${left}px`;
+  const below = rect.bottom + 10;
+  const popupHeight = popup.offsetHeight || 130;
+  popup.style.top = `${below + popupHeight > window.innerHeight - 8
+    ? Math.max(8, rect.top - popupHeight - 10)
+    : below}px`;
+}
+
+function hideWbwPopup() {
+  if (elements.wbwPopup) elements.wbwPopup.hidden = true;
+}
+
+function setWbwOn(on) {
+  state.wbw.on = on;
+  elements.wbwToggle.checked = on;
+  storageSet(WBW_KEY, String(on));
+  if (!on) {
+    hideWbwPopup();
+    elements.wbwStatus.textContent = '';
+  }
+  if (state.currentSurah && state.ayahs.length) renderAyahs();
+}
+
 function updateReciterUi() {
   elements.reciterSelect.value = state.reciter;
   const suffix = isSurahFileReciter(state.reciter) ? ' · full-surah audio' : '';
   elements.reciterNow.textContent = `Reciter: ${reciterName(state.reciter)}${suffix}`;
   if (elements.headerNote) {
-    elements.headerNote.textContent = `Arabic · Sahih International · ${reciterName(state.reciter)} recitation`;
+    elements.headerNote.textContent = `Arabic · ${currentTranslation().short} · ${reciterName(state.reciter)} recitation`;
   }
 }
 
@@ -1202,7 +1873,13 @@ function playQueueAt(pos) {
   state.repeatIteration = iteration;
 
   const trackKey = isSurahFile ? 'surah-file' : String(ayah.numberInSurah);
-  const src = isSurahFile ? state.surahAudio : ayah.audio;
+  let src = isSurahFile ? state.surahAudio : ayah.audio;
+  if (!isSurahFile && state.echo.active) {
+    // Echo playback reads the SAME reciter from EveryAyah, whose files
+    // the browser may route through Web Audio (CORS-verified — see the
+    // RECITERS note). The plain player keeps the AlQuran Cloud files.
+    src = ayahEchoUrl(ayah) || src;
+  }
   const sameTrack = player.dataset.ayah === trackKey && Boolean(player.getAttribute('src'));
   if (!sameTrack) {
     player.src = src;
@@ -1236,12 +1913,22 @@ function startQueuedPlayback(mode, startIndex) {
   // If Echo is switched on, route this playback through the echo player
   // (unless echo already failed this session — then stay on plain audio).
   if (state.echo.on && !state.echo.active && !state.echo.failed) {
-    state.echo.active = ensureEchoGraph();
-    if (!state.echo.active) {
-      state.echo.failed = true;
-      showEchoNote('Echo unavailable for this audio — playing without echo.');
-    } else if (state.echo.ctx && state.echo.ctx.state === 'suspended') {
-      state.echo.ctx.resume();
+    if (!currentEchoFolder()) {
+      // This reciter has no CORS-verified echo source: stay on the
+      // plain player and say so. This is a per-reciter fallback, not
+      // a session failure — another reciter may still echo.
+      showEchoNote(echoUnavailableNote());
+    } else {
+      state.echo.active = ensureEchoGraph();
+      if (!state.echo.active) {
+        state.echo.failed = true;
+        showEchoNote('Echo unavailable for this audio — playing without echo.');
+      } else {
+        if (state.echo.ctx && state.echo.ctx.state === 'suspended') {
+          state.echo.ctx.resume();
+        }
+        showEchoNote('Echo on — Masjid al-Haram ambience');
+      }
     }
   }
   state.playbackMode = mode;
@@ -1437,11 +2124,15 @@ function handlePlayerError(player) {
    destination, plus a short feedback delay tap for spaciousness.
    The echo player is a SEPARATE <audio> element with
    crossOrigin="anonymous": the plain player is never routed through the
-   graph, so normal playback is untouched. NOTE: cdn.islamic.network does
-   not send Access-Control-Allow-Origin (verified by curl — no ACAO header
-   and OPTIONS is refused), so in practice the crossOrigin load is blocked
-   by the browser and playback falls back to the plain player with a note;
-   the graph itself is ready for any future CORS-enabled audio source. */
+   graph, so normal playback is untouched.
+   CORS reality (verified live with curl Origin requests):
+   cdn.islamic.network (the AlQuran Cloud files) sends NO
+   Access-Control-Allow-Origin, so its files can never enter Web Audio.
+   everyayah.com sends `Access-Control-Allow-Origin: *` — so while Echo
+   is on, the echo player reads the SAME reciter's per-ayah files from
+   EveryAyah instead (see RECITERS' echoFolder map and playQueueAt).
+   Reciters without a verified EveryAyah source (Ibrahim Akhdar) keep
+   the honest per-reciter fallback note and plain playback. */
 
 function echoWetValue() {
   return (state.echo.level / 100) * 0.9;
@@ -1577,12 +2268,19 @@ function handleEchoToggle() {
       showEchoNote('Echo unavailable for this audio — playing without echo.');
       return;
     }
+    if (!currentEchoFolder()) {
+      // Per-reciter fallback: no CORS-verified echo source for the
+      // selected reciter (today: Ibrahim Akhdar).
+      showEchoNote(echoUnavailableNote());
+      updateEchoUi();
+      return;
+    }
     if (!ensureEchoGraph()) {
       state.echo.failed = true;
       showEchoNote('Echo is not available in this browser — playing without echo.');
       return;
     }
-    hideEchoNote();
+    showEchoNote('Echo on — Masjid al-Haram ambience');
     if (state.echo.ctx && state.echo.ctx.state === 'suspended') state.echo.ctx.resume();
     setEchoActive(true);
   } else {
@@ -1620,6 +2318,16 @@ function handleReciterChange() {
   storageSet(RECITER_KEY, id);
   state.audioNote = '';
   updateReciterUi();
+
+  // Echo follows the reciter: if echo routing is live but the new
+  // reciter has no echo source, drop back to the plain player with the
+  // per-reciter note; if echo is on and usable, clear any stale note.
+  if (state.echo.active && !currentEchoFolder()) {
+    setEchoActive(false);
+    showEchoNote(echoUnavailableNote());
+  } else if (state.echo.on && !state.echo.failed && currentEchoFolder()) {
+    hideEchoNote();
+  }
 
   if (state.currentSurah) {
     // openSurah stops playback and refetches with the new audio edition.
@@ -1667,6 +2375,28 @@ function handleMushafChange() {
   // API text edition is Uthmani for every mode (no Indo-Pak text edition
   // exists), so switching never needs a refetch — setMushaf re-renders.
   setMushaf(elements.mushafSelect.value);
+}
+
+function handleTranslationChange() {
+  const id = elements.translationSelect.value;
+  if (!TRANSLATIONS.some((item) => item.id === id) || id === state.translationEdition) return;
+
+  const resumeAyah = state.currentSurah
+    ? (() => {
+      const saved = getLastRead();
+      return saved && saved.surah === state.currentSurah.number ? saved.ayah : 1;
+    })()
+    : null;
+
+  state.translationEdition = id;
+  storageSet(TRANSLATION_EDITION_KEY, id);
+  updateReciterUi();
+
+  if (state.currentSurah) {
+    // openSurah refetches with the new translation edition (the fetch
+    // cache key includes the edition, so nothing stale is reused).
+    openSurah(state.currentSurah.number, resumeAyah);
+  }
 }
 
 /* ---------------- Mic mode (follow-along recitation) ---------------- */
@@ -1717,6 +2447,9 @@ function setMicAyah(index, completedAyahNumber = null) {
   state.mic.finalWords = [];
   state.mic.interimWords = [];
   state.mic.committed = null;
+  state.mic.lastAnalysis = null;
+  state.mic.matchedSet = new Set();
+  state.mic.pending = [];
   state.mic.startOffset = 0;
   state.mic.followAyah = null;
   updateHeardLine();
@@ -1732,78 +2465,169 @@ function highlightMicWords() {
   if (!ayah) return;
   const card = document.getElementById(`ayah-${ayah.numberInSurah}`);
   if (!card) return;
+  const matched = state.mic.matchedSet;
   card.querySelectorAll('.word').forEach((span, i) => {
-    span.classList.toggle('word-matched', i < state.mic.wordPos);
+    // With alignment, matched words are a SET: a skipped word inside
+    // the covered range is not matched (it gets the missed styling
+    // instead). Before any analysis exists (e.g. right after a word
+    // tap set the start position), fall back to the covered prefix.
+    const isMatched = matched && matched.size ? matched.has(i) : i < state.mic.wordPos;
+    span.classList.toggle('word-matched', isMatched);
   });
 }
 
-// In-order sliding-pointer match of spoken words against the ayah's
-// expected words. A spoken word matches if it equals the next expected
-// word or one of the following three (so a reciter who skips a word or
-// two is not stuck), and extra/repeated spoken words are simply passed
-// over. Comparison is also alif-insensitive: Uthmani spelling marks many
-// long "a" sounds with a dagger alif that normalization strips (so the
-// text reads العلمين) while speech recognition returns the spoken form
-// with a full alif (العالمين) — without this, such words could never
-// match and follow-along would stall on them. Returns the pointer (how
-// far into the ayah the recitation has reached, counting skipped words)
-// and the set of expected indices that were actually matched.
-//
-// With collectMistakes, the scan also reports, for mistake feedback:
-// - skipped: expected indices the pointer jumped over without a match
-//   (words the reciter missed), and
-// - wrongs: spoken words that matched nothing in the window, as
-//   { heard, expectedIndex } pairs (the expected word at the pointer).
-// Two kinds of non-matching words are NOT counted as wrong: a repeat of
-// the word just matched correctly (the reciter saying it twice), and a
-// stuttered repeat of the immediately preceding wrong word. The scan is
-// a pure left-to-right pass, so its results over a growing transcript
-// are prefix-stable — earlier events never change when words are added,
-// which lets processMicTranscript diff successive runs to find only the
-// NEW mistakes.
-function matchSpokenWords(expected, spoken, collectMistakes = false) {
+// ---- Mic matching: sequence alignment, not greedy consumption ----
+// The old matcher consumed spoken words greedily against a sliding
+// window, which broke at different recitation PACES: a slow reciter's
+// pauses and stumbles, or a fast reciter's whole-ayah-in-one-breath,
+// produced phantom "wrong" words. Matching is now a token-level
+// sequence alignment (Needleman–Wunsch edit distance, all costs 1)
+// between the ayah's expected words and the ENTIRE committed spoken
+// buffer, recomputed on every final result:
+// - matched: expected indices aligned to an equal spoken word.
+// - missed: expected indices aligned to a gap (the reciter skipped
+//   them) — but only ever RECORDED once the reciter has demonstrably
+//   moved past them (see recordMicMistakes' frontier rule), so words
+//   simply not reached yet are never called mistakes.
+// - wrongs: substitution pairs { heard, expectedIndex }.
+// - Extra spoken words align to gaps on the spoken side (insertions)
+//   and are never mistakes: repeats, stumbles and self-corrections all
+//   land there, because "insert X, then match the right word" is
+//   cheaper than "substitute X for the right word, then insert it".
+// Comparison is alif-insensitive (looseWord): Uthmani spelling marks
+// many long "a" sounds with a dagger alif that normalization strips
+// (text reads العلمين) while speech recognition returns the spoken
+// form with a full alif (العالمين) — without this, such words could
+// never match and follow-along would stall on them.
+// Two pace guards run before the alignment: adjacent spoken tokens
+// that concatenate into exactly one expected word are merged
+// (recognition splitting a long word into two finals), and a final
+// token that is a strict prefix of the next unmatched expected word is
+// treated as a word still being spoken and dropped for this pass.
+
+function looseWord(word) {
+  return String(word || '').replace(/ا/g, '');
+}
+
+function wordsMatch(expectedWord, spokenWord) {
+  return expectedWord === spokenWord || looseWord(expectedWord) === looseWord(spokenWord);
+}
+
+function isStrictPrefixOf(part, whole) {
+  if (!part || !whole || part.length >= whole.length) return false;
+  return whole.startsWith(part) || looseWord(whole).startsWith(looseWord(part));
+}
+
+function mergeSplitTokens(expected, spoken) {
+  const merged = [];
+  for (let i = 0; i < spoken.length; i++) {
+    if (i + 1 < spoken.length) {
+      const joined = spoken[i] + spoken[i + 1];
+      if (expected.some((word) => wordsMatch(word, joined))) {
+        merged.push(joined);
+        i += 1;
+        continue;
+      }
+    }
+    merged.push(spoken[i]);
+  }
+  return merged;
+}
+
+function alignAyahWords(expected, spoken) {
+  const n = expected.length;
+  const m = spoken.length;
+  // dp[i][j] = edit distance between expected[:i] and spoken[:j].
+  const dp = [];
+  for (let i = 0; i <= n; i++) {
+    dp.push(new Array(m + 1).fill(0));
+    dp[i][0] = i;
+  }
+  for (let j = 0; j <= m; j++) dp[0][j] = j;
+  for (let i = 1; i <= n; i++) {
+    for (let j = 1; j <= m; j++) {
+      const subCost = wordsMatch(expected[i - 1], spoken[j - 1]) ? 0 : 1;
+      dp[i][j] = Math.min(
+        dp[i - 1][j - 1] + subCost, // match / substitution
+        dp[i - 1][j] + 1, // expected word skipped (deletion)
+        dp[i][j - 1] + 1 // extra spoken word (insertion)
+      );
+    }
+  }
+  // Traceback, preferring diagonal, then deletion, then insertion on
+  // ties — this makes "insert + match" win over "substitute + insert"
+  // for self-corrections, and "substitute" win over "insert + delete"
+  // for a genuine wrong word followed by the correct next word.
   const matched = new Set();
+  const missed = [];
   const wrongs = [];
-  const expectedLoose = expected.map((word) => word.replace(/ا/g, ''));
-  let pointer = 0;
+  let i = n;
+  let j = m;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0) {
+      const subCost = wordsMatch(expected[i - 1], spoken[j - 1]) ? 0 : 1;
+      if (dp[i][j] === dp[i - 1][j - 1] + subCost) {
+        if (subCost === 0) matched.add(i - 1);
+        else wrongs.push({ heard: spoken[j - 1], expectedIndex: i - 1 });
+        i -= 1;
+        j -= 1;
+        continue;
+      }
+    }
+    if (i > 0 && dp[i][j] === dp[i - 1][j] + 1) {
+      missed.push(i - 1);
+      i -= 1;
+      continue;
+    }
+    // Insertion: an extra spoken word — never a mistake.
+    j -= 1;
+  }
+  missed.reverse();
+  wrongs.reverse();
   let lastMatched = -1;
-  let prevSpoken = null;
-  let prevWasWrong = false;
-  for (const word of spoken) {
-    if (pointer >= expected.length) break;
-    const loose = word.replace(/ا/g, '');
-    let hit = -1;
-    for (let k = 0; k <= 3 && pointer + k < expected.length; k++) {
-      if (expected[pointer + k] === word || expectedLoose[pointer + k] === loose) {
-        hit = pointer + k;
-        break;
-      }
-    }
-    if (hit >= 0) {
-      matched.add(hit);
-      lastMatched = hit;
-      pointer = hit + 1;
-      prevWasWrong = false;
-    } else if (collectMistakes) {
-      const repeatsMatch = lastMatched >= 0
-        && (expected[lastMatched] === word || expectedLoose[lastMatched] === loose);
-      const stutters = prevWasWrong && prevSpoken === word;
-      if (!repeatsMatch && !stutters) {
-        wrongs.push({ heard: word, expectedIndex: pointer });
-        prevWasWrong = true;
-      } else if (repeatsMatch) {
-        prevWasWrong = false;
-      }
-      // A stutter keeps prevWasWrong set, so a third identical word in a
-      // row is passed over too.
-    }
-    prevSpoken = word;
+  matched.forEach((index) => { if (index > lastMatched) lastMatched = index; });
+  return {
+    pointer: lastMatched + 1,
+    matched,
+    missed,
+    wrongs,
+    lastMatched
+  };
+}
+
+// A reciter who stumbles often says the same word twice in a row.
+// Left in the buffer, the repeat gets aligned as a substitution for a
+// later word — the exact false "wrong letter" the owner reported. So
+// consecutive duplicate spoken tokens are collapsed before aligning,
+// unless the ayah itself repeats that word consecutively (then the
+// repeat may be genuine recitation and is left for the alignment).
+function collapseSpokenRepeats(expected, spoken) {
+  const genuinelyRepeated = new Set();
+  for (let i = 1; i < expected.length; i += 1) {
+    if (expected[i] === expected[i - 1]) genuinelyRepeated.add(expected[i]);
   }
-  const skipped = [];
-  for (let i = 0; i < pointer; i++) {
-    if (!matched.has(i)) skipped.push(i);
+  if (!genuinelyRepeated.size && spoken.length < 2) return spoken;
+  return spoken.filter((token, index) => (
+    index === 0 || token !== spoken[index - 1] || genuinelyRepeated.has(token)
+  ));
+}
+
+function analyzeTranscript(expected, spokenRaw) {
+  const spoken = collapseSpokenRepeats(expected, mergeSplitTokens(expected, spokenRaw));
+  let analysis = alignAyahWords(expected, spoken);
+  if (spoken.length) {
+    // A trailing token that is a strict prefix of the next unmatched
+    // expected word is a word still being spoken (recognition split
+    // it): drop it for this pass and realign, so it is not judged yet.
+    const last = spoken[spoken.length - 1];
+    const nextUnmatched = expected.findIndex((word, index) => !analysis.matched.has(index));
+    if (nextUnmatched >= 0
+      && !wordsMatch(expected[nextUnmatched], last)
+      && isStrictPrefixOf(last, expected[nextUnmatched])) {
+      analysis = alignAyahWords(expected, spoken.slice(0, -1));
+    }
   }
-  return { pointer, matched, skipped, wrongs };
+  return analysis;
 }
 
 // The "Heard:" line shows the last ~12 words the browser reported, so the
@@ -1866,26 +2690,23 @@ function renderMicMistakes() {
   elements.micMistakesDetail.textContent = detail;
 }
 
-// Diff the latest committed-transcript analysis for the current ayah
-// against the previous one and record only the NEW mistakes (the scan
-// is prefix-stable, so nothing is ever double-counted). Runs BEFORE the
-// completion check in processMicTranscript, so mistakes made in the
-// words that complete an ayah are still recorded for it. The analysis
-// indices are relative to the ayah slice being followed (see
+// Record the mistakes from the latest alignment of the current ayah.
+// FRONTIER RULE: an alignment entry (missed word or substitution) is
+// only recorded once the reciter has demonstrably moved PAST it — i.e.
+// its expected index is before the last matched index — because until
+// then a slow reciter may simply not have reached it, or may still
+// correct it. Entries at/past the frontier are held; when the ayah
+// completes, processMicTranscript calls this with flush = true to
+// record everything the final alignment found. The analysis indices
+// are relative to the ayah slice being followed (see
 // state.mic.startOffset), so they are translated back to absolute word
 // indices here. A mistake already recorded for this ayah (same kind,
 // same word, same heard word) is never recorded twice — that keeps the
 // session count consistent when the reciter jumps away from an ayah
-// and later returns to it.
-function recordMicMistakes(ayah, analysis, offset = 0) {
-  const prev = state.mic.committed;
+// and later returns to it, and when later finals re-align the buffer.
+function recordMicMistakes(ayah, analysis, offset = 0, flush = false) {
   state.mic.committed = analysis;
-  const prevSkipped = prev ? prev.skipped : [];
-  const prevWrongCount = prev ? prev.wrongs.length : 0;
-  const newSkips = analysis.skipped.filter((index) => !prevSkipped.includes(index));
-  const newWrongs = analysis.wrongs.slice(prevWrongCount);
-  if (!newSkips.length && !newWrongs.length) return;
-
+  state.mic.lastAnalysis = analysis;
   const ayahIndex = state.mic.ayahIndex;
   const alreadyRecorded = (type, expectedIndex, heard) => state.mic.mistakes.some(
     (mistake) => mistake.ayahIndex === ayahIndex
@@ -1894,32 +2715,72 @@ function recordMicMistakes(ayah, analysis, offset = 0) {
       && mistake.heard === heard
   );
   let added = false;
-  newSkips.forEach((index) => {
-    const absolute = offset + index;
-    if (alreadyRecorded('missed', absolute, '')) return;
+  const record = (type, absolute, heard) => {
+    if (alreadyRecorded(type, absolute, heard)) return;
     state.mic.mistakes.push({
       ayahIndex,
       ayahNumber: ayah.numberInSurah,
-      type: 'missed',
-      expectedIndex: absolute,
-      expected: ayah.micPairs[absolute].raw,
-      heard: ''
-    });
-    added = true;
-  });
-  newWrongs.forEach((wrong) => {
-    const absolute = offset + wrong.expectedIndex;
-    if (alreadyRecorded('wrong', absolute, wrong.heard)) return;
-    state.mic.mistakes.push({
-      ayahIndex,
-      ayahNumber: ayah.numberInSurah,
-      type: 'wrong',
+      type,
       expectedIndex: absolute,
       expected: ayah.micPairs[absolute] ? ayah.micPairs[absolute].raw : '',
-      heard: wrong.heard
+      heard
     });
     added = true;
-  });
+  };
+  const furthestMatched = offset + analysis.lastMatched;
+  const candidates = [];
+  analysis.missed.forEach((index) => candidates.push({ type: 'missed', absolute: offset + index, heard: '' }));
+  analysis.wrongs.forEach((wrong) => candidates.push({ type: 'wrong', absolute: offset + wrong.expectedIndex, heard: wrong.heard }));
+
+  if (flush) {
+    // The ayah is complete: everything the alignment found counts. Of
+    // the mistakes held as pending from earlier passes: a pending
+    // WRONG still counts (a wrong word that was said cannot be un-said
+    // by a later correction), but a pending MISSED whose word the
+    // reciter did eventually say is discarded — it was not missed.
+    candidates.forEach((candidate) => record(candidate.type, candidate.absolute, candidate.heard));
+    state.mic.pending
+      .filter((entry) => entry.ayahIndex === ayahIndex)
+      .forEach((entry) => {
+        if (entry.type === 'missed' && analysis.matched.has(entry.expectedIndex - offset)) return;
+        record(entry.type, entry.expectedIndex, entry.heard);
+      });
+    state.mic.pending = state.mic.pending.filter((entry) => entry.ayahIndex !== ayahIndex);
+  } else {
+    candidates.forEach((candidate) => {
+      if (candidate.absolute < furthestMatched) {
+        // The reciter has already moved past this word: it counts now.
+        record(candidate.type, candidate.absolute, candidate.heard);
+      } else if (analysis.matched.size > 0
+        && !alreadyRecorded(candidate.type, candidate.absolute, candidate.heard)
+        && !state.mic.pending.some((entry) => entry.ayahIndex === ayahIndex
+          && entry.type === candidate.type
+          && entry.expectedIndex === candidate.absolute
+          && entry.heard === candidate.heard)) {
+        // Not yet passed: hold as pending rather than recording — the
+        // next words may still reframe it (self-correction, split
+        // tokens), and a lone deviation at the frontier is exactly the
+        // false positive the alignment rework exists to avoid.
+        state.mic.pending.push({
+          ayahIndex, type: candidate.type, expectedIndex: candidate.absolute, heard: candidate.heard
+        });
+      }
+    });
+    // A pending mistake the reciter has since moved past (a later word
+    // matched) is real: commit it even if the newest alignment now
+    // reads the stray token as an insertion.
+    state.mic.pending = state.mic.pending.filter((entry) => {
+      if (entry.ayahIndex !== ayahIndex) return true;
+      // A pending MISSED whose word has now been matched was not
+      // missed after all — the reciter just reached it late.
+      if (entry.type === 'missed' && analysis.matched.has(entry.expectedIndex - offset)) return false;
+      if (furthestMatched > entry.expectedIndex) {
+        record(entry.type, entry.expectedIndex, entry.heard);
+        return false;
+      }
+      return true;
+    });
+  }
   if (!added) return;
   applyMistakeStyling(ayahIndex);
   renderMicMistakes();
@@ -1938,22 +2799,45 @@ function processMicTranscript() {
   const expected = fullExpected.slice(offset);
   // Final results are the committed transcript; interim results only feed
   // the live highlight preview (and the Heard line). Mistakes are counted
-  // from final results only.
-  const committed = matchSpokenWords(expected, state.mic.finalWords, true);
-  recordMicMistakes(ayah, committed, offset);
-  const preview = matchSpokenWords(expected, state.mic.finalWords.concat(state.mic.interimWords));
+  // from final results only, via sequence alignment (see above).
+  const committed = analyzeTranscript(expected, state.mic.finalWords);
+  recordMicMistakes(ayah, committed, offset, false);
+  const preview = analyzeTranscript(expected, state.mic.finalWords.concat(state.mic.interimWords));
 
-  const highlight = offset + Math.max(committed.pointer, preview.pointer);
-  if (highlight !== state.mic.wordPos) {
-    state.mic.wordPos = highlight;
-    highlightMicWords();
+  // Highlight: the union of the words the committed transcript and the
+  // live preview have matched; the pointer is the furthest position
+  // either has covered.
+  const matchedAbs = new Set();
+  committed.matched.forEach((index) => matchedAbs.add(offset + index));
+  preview.matched.forEach((index) => matchedAbs.add(offset + index));
+  state.mic.matchedSet = matchedAbs;
+  state.mic.wordPos = offset + Math.max(committed.pointer, preview.pointer);
+  highlightMicWords();
+
+  // Hifz combo: words the reciter has matched are revealed; missed
+  // words stay hidden until tapped.
+  if (state.hifz.on) {
+    const card = document.getElementById(`ayah-${ayah.numberInSurah}`);
+    const spans = card ? card.querySelectorAll('.word') : [];
+    committed.matched.forEach((index) => {
+      const absolute = offset + index;
+      if (!isHifzWordRevealed(state.mic.ayahIndex, absolute)) {
+        markHifzWordRevealed(state.mic.ayahIndex, absolute);
+        if (spans[absolute]) paintHifzSpan(spans[absolute], state.mic.ayahIndex, absolute);
+      }
+    });
   }
 
+  // Completion is computed from the committed alignment's coverage:
+  // at least 70% of the ayah's words matched, or its last two words.
   const needed = Math.max(1, Math.ceil(expected.length * 0.7));
   const lastTwoMatched = expected.length >= 2
     && committed.matched.has(expected.length - 1)
     && committed.matched.has(expected.length - 2);
   if (committed.matched.size >= needed || lastTwoMatched) {
+    // Flush any frontier-held mistakes from the final alignment before
+    // advancing, so a wrong final word still counts.
+    recordMicMistakes(ayah, committed, offset, true);
     completeMicAyah();
   }
 }
@@ -2100,6 +2984,9 @@ function startMic(startIndex = null) {
   // A new Mic session starts with a clean mistake slate.
   state.mic.mistakes = [];
   state.mic.committed = null;
+  state.mic.lastAnalysis = null;
+  state.mic.matchedSet = new Set();
+  state.mic.pending = [];
   state.mic.startOffset = 0;
   renderMicMistakes();
   elements.micToggle.setAttribute('aria-pressed', 'true');
@@ -2136,6 +3023,9 @@ function setMicWordPosition(wordIndex) {
   state.mic.finalWords = [];
   state.mic.interimWords = [];
   state.mic.committed = null;
+  state.mic.lastAnalysis = null;
+  state.mic.matchedSet = new Set();
+  state.mic.pending = [];
   state.mic.wordPos = clamped;
   highlightMicWords();
   updateHeardLine();
@@ -2173,6 +3063,9 @@ function stopMic(options = {}) {
   state.mic.finalWords = [];
   state.mic.interimWords = [];
   state.mic.committed = null;
+  state.mic.lastAnalysis = null;
+  state.mic.matchedSet = new Set();
+  state.mic.pending = [];
   state.mic.startOffset = 0;
   state.mic.followAyah = null;
   if (state.mic.restartTimer) {
@@ -2195,7 +3088,9 @@ function stopMic(options = {}) {
   }
   updateHeardLine();
   if (wasOn && elements.ayahList.querySelector('.word')) {
-    renderAyahs(); // restore plain Arabic text (removes word spans)
+    // Re-render: restores plain Arabic text, unless Hifz or Word-by-word
+    // is on — those keep word spans (without mic styling).
+    renderAyahs();
   }
 }
 
@@ -2761,24 +3656,29 @@ const authState = {
   mode: 'signin',
   pendingEmail: '',
   resendTimer: null,
-  resendSeconds: 0
+  resendSeconds: 0,
+  syncedUserId: null,
+  recoveryPending: false
 };
 
 function authRedirectUrl() {
-  return window.location.href.split(/[?#]/)[0];
+  // Built from origin + pathname (never the current query/hash), so the
+  // confirmation link returns to whichever domain actually served this
+  // page — production, a preview deploy, or a local server alike.
+  return `${window.location.origin}${window.location.pathname}`;
 }
 
 function cleanAuthUrl() {
   try {
     const url = new URL(window.location.href);
     let changed = false;
-    ['code', 'error', 'error_code', 'error_description'].forEach((param) => {
+    ['code', 'type', 'error', 'error_code', 'error_description'].forEach((param) => {
       if (url.searchParams.has(param)) {
         url.searchParams.delete(param);
         changed = true;
       }
     });
-    if (url.hash && /access_token|refresh_token|error/.test(url.hash)) {
+    if (url.hash && /access_token|refresh_token|error|type=recovery/.test(url.hash)) {
       url.hash = '';
       changed = true;
     }
@@ -2792,9 +3692,13 @@ function readAuthErrorFromUrl() {
   try {
     const search = new URLSearchParams(window.location.search);
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-    return search.get('error_description') || hash.get('error_description') || '';
+    const description = search.get('error_description') || hash.get('error_description') || '';
+    const code = search.get('error_code') || hash.get('error_code') || '';
+    const error = search.get('error') || hash.get('error') || '';
+    if (!description && !code && !error) return null;
+    return { description, code, error };
   } catch (error) {
-    return '';
+    return null;
   }
 }
 
@@ -2838,6 +3742,10 @@ function showAuthForm(mode) {
   elements.authForm.hidden = false;
   elements.accountDetails.hidden = true;
   elements.verifyAlert.hidden = true;
+  elements.resetView.hidden = true;
+  elements.resetConfirm.hidden = true;
+  elements.recoveryView.hidden = true;
+  elements.forgotPasswordLink.hidden = mode !== 'signin';
   setAuthMessage('');
   elements.authTabSignIn.classList.toggle('is-active', mode === 'signin');
   elements.authTabSignUp.classList.toggle('is-active', mode === 'signup');
@@ -2859,6 +3767,9 @@ function showAccountDetails() {
   elements.authTabs.hidden = true;
   elements.authForm.hidden = true;
   elements.verifyAlert.hidden = true;
+  elements.resetView.hidden = true;
+  elements.resetConfirm.hidden = true;
+  elements.recoveryView.hidden = true;
   elements.accountDetails.hidden = false;
   elements.accountDetailEmail.textContent = user.email || '';
   elements.accountDetailSince.textContent = formatMemberSince(user);
@@ -2881,6 +3792,9 @@ function openAccountModal(mode = 'signin') {
     elements.authTabs.hidden = true;
     elements.authForm.hidden = true;
     elements.verifyAlert.hidden = true;
+    elements.resetView.hidden = true;
+    elements.resetConfirm.hidden = true;
+    elements.recoveryView.hidden = true;
     elements.accountDetails.hidden = true;
     return;
   }
@@ -2943,8 +3857,157 @@ async function handleResend() {
   startResendCooldown();
 }
 
+/* ---------------- Forgot password / recovery ----------------
+   Full loop: "Forgot password?" in the Sign-in tab → Reset view →
+   supabase.auth.resetPasswordForEmail (the email is sent BY Supabase)
+   → an anti-enumeration confirmation panel → the recovery link
+   returns with type=recovery (and supabase-js fires PASSWORD_RECOVERY)
+   → "Set a new password" view → supabase.auth.updateUser. The support
+   address in the modal is a contact for help only — it never sends
+   these emails (that would need custom SMTP, which is out of scope). */
+
+function setResetMessage(message, options = {}) {
+  elements.resetMessage.textContent = message || '';
+  elements.resetMessage.classList.toggle('error', Boolean(options.error));
+  elements.resetMessage.hidden = !message;
+}
+
+function showResetView(email = '') {
+  authState.mode = 'reset';
+  elements.accountTitle.textContent = 'Reset password';
+  elements.accountSetup.hidden = true;
+  elements.authTabs.hidden = true;
+  elements.authForm.hidden = true;
+  elements.verifyAlert.hidden = true;
+  elements.accountDetails.hidden = true;
+  elements.resetConfirm.hidden = true;
+  elements.recoveryView.hidden = true;
+  elements.resetView.hidden = false;
+  if (email) elements.resetEmail.value = email;
+  setResetMessage('');
+}
+
+function showResetConfirmation() {
+  elements.resetView.hidden = true;
+  elements.resetConfirm.hidden = false;
+}
+
+async function handleResetSubmit(event) {
+  event.preventDefault();
+  if (!authState.client) return;
+  const email = elements.resetEmail.value.trim();
+  if (!email) {
+    setResetMessage('Please enter your email address.', { error: true });
+    return;
+  }
+  elements.resetSubmit.disabled = true;
+  try {
+    await authState.client.auth.resetPasswordForEmail(email, {
+      redirectTo: authRedirectUrl()
+    });
+  } catch (error) {
+    // Deliberately ignored: the confirmation panel below is shown
+    // either way, so the response never reveals whether an account
+    // exists for the email (anti-enumeration).
+  } finally {
+    elements.resetSubmit.disabled = false;
+  }
+  authState.pendingEmail = email;
+  storageSet(AUTH_EMAIL_KEY, email);
+  showResetConfirmation();
+}
+
+function isRecoveryCallback() {
+  try {
+    const search = new URLSearchParams(window.location.search);
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    return search.get('type') === 'recovery' || hash.get('type') === 'recovery';
+  } catch (error) {
+    return false;
+  }
+}
+
+function setRecoveryMessage(message, options = {}) {
+  elements.recoveryMessage.textContent = message || '';
+  elements.recoveryMessage.classList.toggle('error', Boolean(options.error));
+  elements.recoveryMessage.hidden = !message;
+}
+
+function updateRecoveryPasswordHint() {
+  const password = elements.recoveryPassword.value;
+  if (!password) {
+    elements.recoveryPasswordHint.textContent = 'Use at least 8 characters with a mix of letters, numbers, and symbols.';
+    return;
+  }
+  elements.recoveryPasswordHint.replaceChildren();
+  const label = document.createTextNode('Password strength: ');
+  const value = document.createElement('strong');
+  value.textContent = passwordStrengthLabel(password);
+  const tip = document.createTextNode(' — a longer password with numbers and symbols is stronger.');
+  elements.recoveryPasswordHint.append(label, value, tip);
+}
+
+function showRecoveryView() {
+  authState.recoveryPending = true;
+  elements.accountOverlay.hidden = false;
+  elements.accountTitle.textContent = 'Set a new password';
+  elements.accountSetup.hidden = true;
+  elements.authTabs.hidden = true;
+  elements.authForm.hidden = true;
+  elements.verifyAlert.hidden = true;
+  elements.accountDetails.hidden = true;
+  elements.resetView.hidden = true;
+  elements.resetConfirm.hidden = true;
+  elements.recoveryView.hidden = false;
+  elements.recoveryForm.hidden = false;
+  elements.recoverySuccess.hidden = true;
+  setRecoveryMessage('');
+  updateRecoveryPasswordHint();
+}
+
+async function handleRecoverySubmit(event) {
+  event.preventDefault();
+  if (!authState.client) return;
+  const password = elements.recoveryPassword.value;
+  const confirmation = elements.recoveryPasswordConfirm.value;
+  if (!password || password.length < 8) {
+    setRecoveryMessage('Please use at least 8 characters for your new password.', { error: true });
+    return;
+  }
+  if (password !== confirmation) {
+    setRecoveryMessage('The two passwords do not match.', { error: true });
+    return;
+  }
+  elements.recoverySubmit.disabled = true;
+  setRecoveryMessage('');
+  try {
+    const { data, error } = await authState.client.auth.updateUser({ password });
+    if (error) throw error;
+    if (data && data.user) authState.user = data.user;
+    authState.recoveryPending = false;
+    // Signed in normally with the new password: refresh the header
+    // state without a reload, clear the recovery params from the URL,
+    // and pull this account's bookmarks in.
+    renderAuthUi();
+    cleanAuthUrl();
+    if (authState.user) syncBookmarksOnSignIn();
+    elements.recoveryForm.hidden = true;
+    elements.recoverySuccess.hidden = false;
+  } catch (error) {
+    setRecoveryMessage(friendlyAuthError(error), { error: true });
+  } finally {
+    elements.recoverySubmit.disabled = false;
+  }
+}
+
 function friendlyAuthError(error) {
-  return (error && error.message) || 'Something went wrong. Please try again.';
+  // Surface Supabase's EXACT error message — a generic "something went
+  // wrong" hides the actual problem (wrong password, expired link,
+  // unconfirmed email…) from the person who needs to act on it.
+  if (error && error.message) return error.message;
+  if (error && error.code) return String(error.code);
+  if (typeof error === 'string' && error) return error;
+  return 'Unknown authentication error.';
 }
 
 function isUnconfirmedError(error) {
@@ -2964,6 +4027,10 @@ async function handleAuthSubmit(event) {
 
   elements.authSubmit.disabled = true;
   setAuthMessage('');
+  // Remember the email (for the resend flow, including when a
+  // confirmation link brings the user back with an error in the URL).
+  authState.pendingEmail = email;
+  storageSet(AUTH_EMAIL_KEY, email);
   try {
     if (authState.mode === 'signup') {
       const { data, error } = await authState.client.auth.signUp({
@@ -2973,16 +4040,23 @@ async function handleAuthSubmit(event) {
       });
       if (error) throw error;
       if (data && data.session) {
-        // Confirmation off or already confirmed: signed in straight away.
+        // Confirmation off or already confirmed: signed in straight
+        // away — refresh the header state without a page reload.
+        authState.user = data.user || (data.session && data.session.user) || null;
+        renderAuthUi();
         closeAccountModal();
       } else {
         // Email confirmation is on: no session until the link is clicked.
         showVerifyAlert(email);
       }
     } else {
-      const { error } = await authState.client.auth.signInWithPassword({ email, password });
+      const { data, error } = await authState.client.auth.signInWithPassword({ email, password });
       if (error) throw error;
+      authState.user = (data && data.user) || authState.user;
+      renderAuthUi();
       closeAccountModal();
+      // Pull this account's bookmarks in (merge + upload local ones).
+      syncBookmarksOnSignIn();
     }
   } catch (error) {
     if (isUnconfirmedError(error)) {
@@ -3007,7 +4081,9 @@ async function handleSignOut() {
     }
   }
   authState.user = null;
+  authState.syncedUserId = null;
   renderAuthUi();
+  renderBookmarksList();
 }
 
 function passwordStrengthLabel(password) {
@@ -3059,23 +4135,402 @@ function initAuth() {
   // link while the session loads; afterwards the URL is cleaned up.
   authState.client.auth.getSession()
     .then(({ data }) => {
+      // Capture the recovery flag BEFORE cleanAuthUrl strips it.
+      const recovery = isRecoveryCallback();
       authState.user = data && data.session ? data.session.user : null;
       renderAuthUi();
       cleanAuthUrl();
+      if (authState.user) syncBookmarksOnSignIn();
+      // Recovery landing (hash-based session): the link returned with
+      // type=recovery and a session — go straight to setting a new
+      // password. (The PKCE ?code= exchange lands via the
+      // PASSWORD_RECOVERY event below.)
+      if (recovery && authState.user) showRecoveryView();
     })
     .catch(() => cleanAuthUrl());
 
   authState.client.auth.onAuthStateChange((_event, session) => {
+    const wasSignedOut = !authState.user;
     authState.user = session ? session.user : null;
     renderAuthUi();
-    if (session) cleanAuthUrl();
+    if (session) {
+      cleanAuthUrl();
+      if (wasSignedOut) syncBookmarksOnSignIn();
+    }
+    if (_event === 'PASSWORD_RECOVERY') showRecoveryView();
   });
 
   const authError = readAuthErrorFromUrl();
   if (authError) {
     openAccountModal('signin');
-    setAuthMessage(authError, { error: true });
+    // Show the provider's exact wording, never a paraphrase.
+    setAuthMessage(authError.description || authError.code || authError.error, { error: true });
+    // A failed or expired confirmation link lands here (otp_expired,
+    // access_denied, …): instead of failing silently, show the
+    // verification alert so a FRESH confirmation email can be sent
+    // with its Resend button.
+    const email = authState.pendingEmail
+      || storageGet(AUTH_EMAIL_KEY)
+      || (elements.authEmail ? elements.authEmail.value.trim() : '');
+    if (email) showVerifyAlert(email);
+    // An expired or invalid RECOVERY link lands here too: alongside
+    // the confirmation resend above, offer a fresh recovery link —
+    // show the Reset view (prefilled) so a new link can be sent.
+    elements.resetView.hidden = false;
+    if (email && !elements.resetEmail.value) elements.resetEmail.value = email;
     cleanAuthUrl();
+  }
+}
+
+/* ---------------- Search the translation (Quran.com API) ----------------
+   Verified live: GET /v4/search?q={query}&size=20&page=1 returns
+   { search: { total_results, results: [{ verse_key, text,
+   translations: [{ text, name }] }] } }, where the translation text
+   wraps matches in <em> tags. Snippets are rebuilt as DOM nodes (the
+   <em> segments become <strong>) — remote HTML is never injected. */
+
+function setSearchStatus(message) {
+  elements.quranSearchStatus.textContent = message || '';
+}
+
+function buildSnippetNodes(container, text) {
+  const parts = String(text || '').split(/<\/?em>/i);
+  parts.forEach((part, index) => {
+    if (!part) return;
+    if (index % 2 === 1) {
+      const strong = document.createElement('strong');
+      strong.textContent = part;
+      container.append(strong);
+    } else {
+      container.append(document.createTextNode(part));
+    }
+  });
+}
+
+function renderSearchResults(results, query, total) {
+  elements.quranSearchResults.replaceChildren();
+  if (!results.length) {
+    setSearchStatus(`No matches for “${query}” in the English translation.`);
+    return;
+  }
+  const totalCount = Number.isFinite(total) ? total : results.length;
+  setSearchStatus(`${totalCount} match${totalCount === 1 ? '' : 'es'} for “${query}”${totalCount > results.length ? ` — showing the first ${results.length}` : ''}.`);
+  results.forEach((result) => {
+    const [surahNumber, ayahNumber] = String(result.verse_key || '').split(':').map(Number);
+    if (!Number.isInteger(surahNumber) || !Number.isInteger(ayahNumber)) return;
+    const surah = state.surahs.find((item) => item.number === surahNumber);
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'search-result';
+
+    const head = document.createElement('span');
+    head.className = 'search-result-head';
+    head.textContent = `${surah ? surah.englishName : `Surah ${surahNumber}`} · ${surahNumber}:${ayahNumber}`;
+
+    const snippet = document.createElement('span');
+    snippet.className = 'search-result-snippet';
+    const translation = (result.translations || [])[0];
+    buildSnippetNodes(snippet, translation ? translation.text : '');
+
+    item.append(head, snippet);
+    // openSurah positions page mode on the ayah's page and scrolls to it.
+    item.addEventListener('click', () => openSurah(surahNumber, ayahNumber));
+    elements.quranSearchResults.append(item);
+  });
+}
+
+async function handleQuranSearch(event) {
+  event.preventDefault();
+  const query = elements.quranSearchInput.value.trim();
+  if (!query) {
+    setSearchStatus('Type a word or topic to search the English translation.');
+    return;
+  }
+  setSearchStatus('Searching…');
+  elements.quranSearchResults.replaceChildren();
+  try {
+    const response = await fetch(`${QURAN_API_BASE}/search?q=${encodeURIComponent(query)}&size=20&page=1`);
+    if (!response.ok) throw new Error(`Request failed with ${response.status}`);
+    const payload = await response.json();
+    const search = (payload && payload.search) || {};
+    renderSearchResults(search.results || [], query, search.total_results);
+  } catch (error) {
+    setSearchStatus('Search could not be completed — check your connection and try again.');
+  }
+}
+
+/* ---------------- Ayah of the Day + share image ----------------
+   The pick is deterministic: an FNV-1a hash of the local date string
+   (YYYY-MM-DD) modulo the total ayah count (6236), walked across the
+   surah ayah-counts — so it changes daily, is the same all day, and
+   needs no server. The ayah itself is fetched once from AlQuran
+   Cloud's global ayah endpoint. */
+
+function dailyDateString(date = new Date()) {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function hashDateString(text) {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function dailyAyahRef(dateString) {
+  const total = state.surahs.reduce((sum, surah) => sum + surah.numberOfAyahs, 0);
+  if (!total) return null;
+  let index = hashDateString(dateString) % total;
+  let global = 0;
+  for (const surah of state.surahs) {
+    if (index < surah.numberOfAyahs) {
+      return { surah: surah.number, ayah: index + 1, global: global + index + 1 };
+    }
+    index -= surah.numberOfAyahs;
+    global += surah.numberOfAyahs;
+  }
+  return null;
+}
+
+async function loadDailyAyah() {
+  if (!state.surahs.length || state.dailyAyah) return;
+  const ref = dailyAyahRef(dailyDateString());
+  if (!ref) return;
+  try {
+    const editions = await fetchJson(`${API_BASE}/ayah/${ref.global}/editions/quran-uthmani,en.sahih`);
+    if (!Array.isArray(editions) || editions.length < 2) return;
+    state.dailyAyah = {
+      surah: ref.surah,
+      ayah: ref.ayah,
+      arabic: editions[0].text || '',
+      translation: editions[1].text || ''
+    };
+    renderDailyAyah();
+  } catch (error) {
+    // The card simply stays hidden if the ayah cannot be fetched.
+  }
+}
+
+function renderDailyAyah() {
+  const daily = state.dailyAyah;
+  if (!daily) return;
+  const surah = state.surahs.find((item) => item.number === daily.surah);
+  elements.dailyAyahArabic.textContent = daily.arabic;
+  elements.dailyAyahTranslation.textContent = daily.translation;
+  elements.dailyAyahRef.textContent = `Surah ${daily.surah}${surah ? ` · ${surah.englishName}` : ''} — Ayah ${daily.ayah}`;
+  elements.dailyAyahCard.hidden = false;
+}
+
+function wrapCanvasText(ctx, text, maxWidth) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = '';
+  words.forEach((word) => {
+    const test = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(test).width > maxWidth) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = test;
+    }
+  });
+  if (line) lines.push(line);
+  return lines;
+}
+
+async function shareDailyAyahImage() {
+  const daily = state.dailyAyah;
+  if (!daily) return;
+  const surah = state.surahs.find((item) => item.number === daily.surah);
+  const canvas = document.createElement('canvas');
+  canvas.width = 1080;
+  canvas.height = 1080;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  // Emerald-and-gold card in the site's colors; the only image is the
+  // site's own logo, drawn when it loads (skipped silently otherwise).
+  ctx.fillStyle = '#0a1a14';
+  ctx.fillRect(0, 0, 1080, 1080);
+  const glow = ctx.createRadialGradient(540, 260, 60, 540, 540, 920);
+  glow.addColorStop(0, 'rgba(34,116,78,0.55)');
+  glow.addColorStop(1, 'rgba(6,17,13,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 1080, 1080);
+  ctx.strokeStyle = '#d6b75e';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(36, 36, 1008, 1008);
+  ctx.strokeStyle = 'rgba(214,183,94,0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(52, 52, 976, 976);
+
+  try {
+    const logo = new Image();
+    await new Promise((resolve, reject) => {
+      logo.onload = resolve;
+      logo.onerror = reject;
+      logo.src = 'logo.webp';
+    });
+    ctx.drawImage(logo, 470, 84, 140, 140);
+  } catch (error) {
+    // No logo on the card — the design works without it.
+  }
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f0d488';
+  ctx.font = '600 34px Manrope, sans-serif';
+  ctx.fillText('AYAH OF THE DAY', 540, 292);
+
+  ctx.fillStyle = '#fffdf4';
+  ctx.font = '62px "Amiri Quran", serif';
+  const arabicLines = wrapCanvasText(ctx, daily.arabic, 860).slice(0, 5);
+  let y = 420;
+  arabicLines.forEach((line) => {
+    ctx.fillText(line, 540, y);
+    y += 104;
+  });
+
+  ctx.fillStyle = '#dfe7d8';
+  ctx.font = '33px Manrope, sans-serif';
+  const translationLines = wrapCanvasText(ctx, daily.translation, 840).slice(0, 5);
+  y += 26;
+  translationLines.forEach((line) => {
+    ctx.fillText(line, 540, y);
+    y += 50;
+  });
+
+  ctx.fillStyle = '#f0d488';
+  ctx.font = '700 36px Manrope, sans-serif';
+  ctx.fillText(`Surah ${daily.surah}${surah ? ` · ${surah.englishName}` : ''} — Ayah ${daily.ayah}`, 540, 950);
+  ctx.fillStyle = '#aebba9';
+  ctx.font = '600 28px Manrope, sans-serif';
+  ctx.fillText('Al-Quran Al Ghani', 540, 996);
+
+  const blob = await new Promise((resolve) => {
+    if (typeof canvas.toBlob === 'function') canvas.toBlob(resolve, 'image/png');
+    else resolve(null);
+  });
+  if (!blob) return;
+
+  const fileName = 'ayah-of-the-day.png';
+  if (typeof navigator !== 'undefined' && navigator.share && typeof navigator.canShare === 'function') {
+    try {
+      const file = new File([blob], fileName, { type: 'image/png' });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Ayah of the Day — Al-Quran Al Ghani' });
+        return;
+      }
+    } catch (error) {
+      // Share dismissed or unsupported: fall through to the download.
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/* ---------------- PWA: service worker + offline audio ----------------
+   The service worker (sw.js) is a pure enhancement: registration
+   failures are swallowed and the site works exactly as before without
+   it. "Download audio" stores the open surah's per-ayah MP3s (for the
+   current reciter, on the plain player's sources) in a dedicated
+   Cache Storage bucket; the service worker serves those URLs
+   cache-first, so Play-all works offline for downloaded surahs. */
+
+const AUDIO_CACHE_NAME = 'alquran-audio-v1';
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    const registration = navigator.serviceWorker.register('sw.js');
+    if (registration && typeof registration.catch === 'function') {
+      registration.catch(() => {});
+    }
+  } catch (error) {
+    // Service workers are optional; never break the site over one.
+  }
+}
+
+function surahAudioUrls() {
+  return state.ayahs.map((ayah) => ayah.audio).filter(Boolean);
+}
+
+async function isSurahAudioDownloaded() {
+  if (!('caches' in window)) return false;
+  const urls = surahAudioUrls();
+  if (!urls.length) return false;
+  try {
+    const cache = await caches.open(AUDIO_CACHE_NAME);
+    return Boolean(await cache.match(urls[0]));
+  } catch (error) {
+    return false;
+  }
+}
+
+async function updateDownloadUi() {
+  const button = elements.downloadAudioButton;
+  if (!button) return;
+  if (!state.currentSurah || !state.ayahs.length) {
+    button.disabled = true;
+    return;
+  }
+  button.disabled = state.audioDownloads.busy;
+  const downloaded = await isSurahAudioDownloaded();
+  button.textContent = downloaded ? '🗑 Remove downloaded audio' : '⬇ Download audio';
+  button.dataset.downloaded = String(downloaded);
+  if (!state.audioDownloads.busy) {
+    elements.downloadStatus.textContent = downloaded ? 'Audio saved for offline listening.' : '';
+  }
+}
+
+async function handleDownloadAudio() {
+  if (!state.currentSurah || state.audioDownloads.busy) return;
+  if (!('caches' in window)) {
+    elements.downloadStatus.textContent = 'Offline downloads are not supported in this browser.';
+    return;
+  }
+  const urls = surahAudioUrls();
+  if (!urls.length) return;
+  const downloaded = await isSurahAudioDownloaded();
+  state.audioDownloads.busy = true;
+  updateDownloadUi();
+  try {
+    const cache = await caches.open(AUDIO_CACHE_NAME);
+    if (downloaded) {
+      for (const url of urls) {
+        // eslint-disable-next-line no-await-in-loop
+        await cache.delete(url);
+      }
+      elements.downloadStatus.textContent = 'Downloaded audio removed.';
+    } else {
+      let done = 0;
+      for (const url of urls) {
+        // no-cors fetch + put: the AlQuran Cloud CDN sends no CORS
+        // headers, so a plain cache.add() would refuse its files; an
+        // opaque response still plays fine in the plain <audio> player.
+        // eslint-disable-next-line no-await-in-loop
+        const response = await fetch(url, { mode: 'no-cors' });
+        // eslint-disable-next-line no-await-in-loop
+        await cache.put(url, response);
+        done += 1;
+        elements.downloadStatus.textContent = `Downloading audio… ${done}/${urls.length}`;
+      }
+      elements.downloadStatus.textContent = 'Audio saved — this surah now plays offline.';
+    }
+  } catch (error) {
+    elements.downloadStatus.textContent = 'Download did not finish — check your connection and try again.';
+  } finally {
+    state.audioDownloads.busy = false;
+    updateDownloadUi();
   }
 }
 
@@ -3125,6 +4580,29 @@ function installEventListeners() {
     button.addEventListener('click', () => goToPage(state.pageIndex + 1));
   });
   elements.micToggle.addEventListener('click', handleMicToggle);
+  elements.translationSelect.addEventListener('change', handleTranslationChange);
+  elements.hifzToggle.addEventListener('click', () => setHifzOn(!state.hifz.on));
+  elements.hifzLevel.addEventListener('change', handleHifzLevelChange);
+  elements.hifzRevealAll.addEventListener('click', revealAllHifz);
+  elements.hifzHideAll.addEventListener('click', hideAllHifz);
+  elements.wbwToggle.addEventListener('change', () => setWbwOn(elements.wbwToggle.checked));
+  elements.downloadAudioButton.addEventListener('click', handleDownloadAudio);
+  elements.quranSearchForm.addEventListener('submit', handleQuranSearch);
+  elements.dailyAyahOpen.addEventListener('click', () => {
+    if (state.dailyAyah) openSurah(state.dailyAyah.surah, state.dailyAyah.ayah);
+  });
+  elements.dailyAyahShare.addEventListener('click', shareDailyAyahImage);
+  document.addEventListener('click', (event) => {
+    if (!elements.wbwPopup.hidden
+      && event.target instanceof Element
+      && !event.target.closest('#wbwPopup')
+      && !event.target.closest('.word')) {
+      hideWbwPopup();
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') hideWbwPopup();
+  });
   elements.tafsirToggle.addEventListener('change', () => setTafsirOn(elements.tafsirToggle.checked));
   elements.tafsirSelect.addEventListener('change', handleTafsirSourceChange);
   [elements.audioPlayer, elements.echoPlayer].forEach((player) => {
@@ -3173,6 +4651,21 @@ function installEventListeners() {
   elements.authTabSignIn.addEventListener('click', () => showAuthForm('signin'));
   elements.authTabSignUp.addEventListener('click', () => showAuthForm('signup'));
   elements.authForm.addEventListener('submit', handleAuthSubmit);
+  elements.forgotPasswordLink.addEventListener('click', () => {
+    showResetView(elements.authEmail.value.trim());
+  });
+  elements.resetForm.addEventListener('submit', handleResetSubmit);
+  elements.resetBackButton.addEventListener('click', () => showAuthForm('signin'));
+  elements.resetDoneButton.addEventListener('click', () => showAuthForm('signin'));
+  elements.recoveryForm.addEventListener('submit', handleRecoverySubmit);
+  elements.recoveryPassword.addEventListener('input', updateRecoveryPasswordHint);
+  elements.recoveryPasswordToggle.addEventListener('click', () => {
+    const showing = elements.recoveryPassword.type === 'text';
+    elements.recoveryPassword.type = showing ? 'password' : 'text';
+    elements.recoveryPasswordToggle.textContent = showing ? 'Show' : 'Hide';
+    elements.recoveryPasswordToggle.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+  });
+  elements.recoveryContinueButton.addEventListener('click', closeAccountModal);
   elements.authPasswordToggle.addEventListener('click', () => {
     const showing = elements.authPassword.type === 'text';
     elements.authPassword.type = showing ? 'password' : 'text';
@@ -3325,6 +4818,15 @@ function populateSelects() {
     elements.tafsirSelect.append(option);
   });
 
+  elements.translationSelect.replaceChildren();
+  TRANSLATIONS.forEach((translation) => {
+    const option = document.createElement('option');
+    option.value = translation.id;
+    option.textContent = translation.label;
+    elements.translationSelect.append(option);
+  });
+  elements.translationSelect.value = state.translationEdition;
+
   elements.repeatSelect.value = String(state.repeatCount);
   elements.speedSelect.value = String(state.speed);
   elements.tafsirSelect.value = String(state.tafsirId);
@@ -3335,6 +4837,12 @@ function init() {
   initNotice();
   installEventListeners();
   initAuth();
+  state.bookmarks = loadLocalBookmarks();
+  persistLocalBookmarks();
+  renderBookmarksList();
+  registerServiceWorker();
+  elements.wbwToggle.checked = state.wbw.on;
+  updateHifzUi();
   // The tour offers itself once, only after the notice has been dismissed
   // (or on later visits, when the notice was seen long ago).
   document.addEventListener('alquran:notice-dismissed', afterNoticeSequence);

@@ -6,10 +6,12 @@
   <meta name="description" content="Read, listen, and reflect on the Noble Quran.">
   <title> ال قرآن ال غنی — Read, Listen, Reflect</title>
   <link rel="icon" type="image/webp" href="logo.webp">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#06110d">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Manrope:wght@400;500;600;700;800&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026.12.08.4">
+  <link rel="stylesheet" href="styles.css?v=2026.12.09.2">
 </head>
 <body>
   <header class="site-header">
@@ -61,6 +63,31 @@
         <button id="continueButton" class="button button-gold" type="button">Continue</button>
       </section>
 
+      <section id="dailyAyahCard" class="daily-ayah-card" hidden aria-labelledby="dailyAyahTitle">
+        <div class="daily-ayah-main">
+          <p class="section-kicker">Ayah of the Day</p>
+          <h2 id="dailyAyahTitle">Today's ayah</h2>
+          <p id="dailyAyahArabic" class="daily-ayah-arabic" lang="ar" dir="rtl"></p>
+          <p id="dailyAyahTranslation" class="daily-ayah-translation"></p>
+          <p id="dailyAyahRef" class="daily-ayah-ref"></p>
+        </div>
+        <div class="daily-ayah-actions">
+          <button id="dailyAyahOpen" class="button button-quiet" type="button">Open in reader</button>
+          <button id="dailyAyahShare" class="button button-gold" type="button">Share as image</button>
+        </div>
+      </section>
+
+      <section id="bookmarksSection" class="bookmarks-section" hidden aria-labelledby="bookmarksTitle">
+        <div class="section-heading">
+          <div>
+            <p class="section-kicker">Bookmarks</p>
+            <h2 id="bookmarksTitle">Your saved ayahs</h2>
+          </div>
+        </div>
+        <div id="bookmarksList" class="bookmarks-list"></div>
+        <p id="bookmarksSyncNote" class="bookmarks-sync-note"></p>
+      </section>
+
       <section id="prayerSection" class="prayer-section" aria-labelledby="prayerTitle">
         <div class="section-heading prayer-heading">
           <div>
@@ -100,6 +127,22 @@
         <div class="loading-line"></div>
         <p>Loading the 114 surahs…</p>
       </div>
+
+      <section class="quran-search-section" aria-labelledby="quranSearchTitle">
+        <div class="section-heading">
+          <div>
+            <p class="section-kicker">Search the Quran</p>
+            <h2 id="quranSearchTitle">Find a word or topic</h2>
+          </div>
+        </div>
+        <form id="quranSearchForm" class="quran-search-form">
+          <label class="sr-only" for="quranSearchInput">Search the English translation</label>
+          <input id="quranSearchInput" type="search" placeholder="Search the English translation — try “mercy” or “patience”…" autocomplete="off">
+          <button class="button button-gold" type="submit">Search</button>
+        </form>
+        <p id="quranSearchStatus" class="quran-search-status" role="status" aria-live="polite"></p>
+        <div id="quranSearchResults" class="quran-search-results"></div>
+      </section>
 
       <section aria-labelledby="surahListTitle">
         <div class="section-heading">
@@ -147,6 +190,10 @@
           <input id="translationToggle" type="checkbox" checked>
           <span>Translation</span>
         </label>
+        <div class="control-group">
+          <label class="control-label" for="translationSelect">Translation</label>
+          <select id="translationSelect" class="select-control"></select>
+        </div>
       </div>
 
       <div class="reader-controls reader-controls-secondary" aria-label="Reciter, repeat, speed, script, mic and tafsir controls">
@@ -206,6 +253,28 @@
           <button id="micToggle" class="button button-quiet" type="button" aria-pressed="false">🎤 Mic mode</button>
           <span class="mic-privacy">Voice is processed in your browser only — nothing is recorded or sent anywhere.</span>
         </div>
+        <div class="control-group hifz-controls">
+          <button id="hifzToggle" class="button button-quiet" type="button" aria-pressed="false">🧠 Hifz mode</button>
+          <label class="control-label" for="hifzLevel">Hide</label>
+          <select id="hifzLevel" class="select-control">
+            <option value="first-letter">First letters</option>
+            <option value="blur">Blurred</option>
+            <option value="hidden">Hidden</option>
+          </select>
+          <button id="hifzRevealAll" class="button button-quiet" type="button" disabled>Reveal all</button>
+          <button id="hifzHideAll" class="button button-quiet" type="button" disabled>Hide all</button>
+        </div>
+        <div class="control-group wbw-controls">
+          <label class="toggle-control" for="wbwToggle">
+            <input id="wbwToggle" type="checkbox">
+            <span>Word by word</span>
+          </label>
+          <span id="wbwStatus" class="wbw-status" role="status" aria-live="polite"></span>
+        </div>
+        <div class="control-group download-controls">
+          <button id="downloadAudioButton" class="button button-quiet" type="button">⬇ Download audio</button>
+          <span id="downloadStatus" class="download-status" role="status" aria-live="polite"></span>
+        </div>
         <div class="control-group">
           <label class="toggle-control" for="tafsirToggle">
             <input id="tafsirToggle" type="checkbox">
@@ -245,7 +314,7 @@
   </main>
 
   <footer class="site-footer">
-    <p>Quran text and recitation are provided through the AlQuran Cloud API. Translation: Sahih International. Tafsir: Ma'arif al-Qur'an (Mufti Muhammad Shafi) and Ibn Kathir, via the Quran.com API. Prayer times by the Aladhan API. Ayah-by-ayah recitation by Sheikh Yasser Al-Dosari is provided by <a href="https://everyayah.com" target="_blank" rel="noopener noreferrer">EveryAyah</a>.</p>
+    <p>Quran text and recitation are provided through the AlQuran Cloud API. Translations: Saheeh International, Muhammad Asad, Pickthall, Urdu (Fateh Muhammad Jalandhry), Bengali, French, Turkish, Indonesian, Persian, Hindi, and Russian — pick yours in the reader. Tafsir: Ma'arif al-Qur'an (Mufti Muhammad Shafi) and Ibn Kathir, word-by-word glosses, and translation search via the Quran.com API. Prayer times by the Aladhan API. Ayah-by-ayah recitation — including Sheikh Yasser Al-Dosari — is provided by <a href="https://everyayah.com" target="_blank" rel="noopener noreferrer">EveryAyah</a>.</p>
   </footer>
 
   <audio id="audioPlayer" preload="none"></audio>
@@ -313,10 +382,59 @@
             <button id="authPasswordToggle" class="password-toggle" type="button" aria-label="Show password">Show</button>
           </span>
         </label>
+        <button id="forgotPasswordLink" class="auth-forgot" type="button">Forgot password?</button>
         <p id="passwordHint" class="password-hint" hidden></p>
         <p id="authMessage" class="auth-message" role="status" aria-live="polite" hidden></p>
         <button id="authSubmit" class="button button-gold auth-submit" type="submit">Sign in</button>
       </form>
+
+      <div id="resetView" class="auth-alt-view" hidden>
+        <p class="auth-view-text">Enter the email you signed up with and we'll send you a link to reset your password.</p>
+        <form id="resetForm" novalidate>
+          <label class="auth-field">
+            <span>Email</span>
+            <input id="resetEmail" type="email" autocomplete="email" required placeholder="you@example.com">
+          </label>
+          <p id="resetMessage" class="auth-message" role="status" aria-live="polite" hidden></p>
+          <button id="resetSubmit" class="button button-gold auth-submit" type="submit">Send recovery link</button>
+        </form>
+        <button id="resetBackButton" class="button button-quiet auth-back" type="button">Back to sign in</button>
+      </div>
+
+      <div id="resetConfirm" class="auth-alt-view" hidden>
+        <h3>Check your email</h3>
+        <p>If an account exists for that email, a recovery link is on its way. The email will come from <strong>Supabase Auth</strong> (noreply@mail.app.supabase.io) — if you don't see it, check your spam or junk folder.</p>
+        <div class="reset-mailbox-buttons">
+          <a class="button button-quiet" href="https://mail.google.com" target="_blank" rel="noopener">Open Gmail</a>
+          <a class="button button-quiet" href="https://outlook.live.com/mail/" target="_blank" rel="noopener">Open Outlook</a>
+          <a class="button button-quiet" href="https://www.icloud.com/mail" target="_blank" rel="noopener">Open Apple Mail</a>
+        </div>
+        <p class="reset-help">Still stuck? Contact support at <a href="mailto:support-al-islam-md@agentmail.to">support-al-islam-md@agentmail.to</a></p>
+        <button id="resetDoneButton" class="button button-quiet auth-back" type="button">Back to sign in</button>
+      </div>
+
+      <div id="recoveryView" class="auth-alt-view" hidden>
+        <form id="recoveryForm" novalidate>
+          <label class="auth-field">
+            <span>New password</span>
+            <span class="password-wrap">
+              <input id="recoveryPassword" type="password" autocomplete="new-password" required placeholder="New password">
+              <button id="recoveryPasswordToggle" class="password-toggle" type="button" aria-label="Show password">Show</button>
+            </span>
+          </label>
+          <p id="recoveryPasswordHint" class="password-hint"></p>
+          <label class="auth-field">
+            <span>Confirm new password</span>
+            <input id="recoveryPasswordConfirm" type="password" autocomplete="new-password" required placeholder="Type it again">
+          </label>
+          <p id="recoveryMessage" class="auth-message" role="status" aria-live="polite" hidden></p>
+          <button id="recoverySubmit" class="button button-gold auth-submit" type="submit">Set new password</button>
+        </form>
+        <div id="recoverySuccess" hidden>
+          <p class="recovery-success-text">Your password has been updated and you're signed in.</p>
+          <button id="recoveryContinueButton" class="button button-gold auth-submit" type="button">Start reading</button>
+        </div>
+      </div>
 
       <div id="verifyAlert" class="verify-alert" hidden>
         <h3>Check your email</h3>
@@ -335,6 +453,8 @@
         <p class="account-premium-note">Premium subscriptions are coming soon.</p>
         <button id="detailsSignOut" class="button button-quiet" type="button">Sign out</button>
       </div>
+
+      <p class="account-support">Questions? <a href="mailto:support-al-islam-md@agentmail.to">support-al-islam-md@agentmail.to</a></p>
     </div>
   </div>
 
@@ -362,8 +482,14 @@
     </div>
   </div>
 
+  <div id="wbwPopup" class="wbw-popup" hidden role="dialog" aria-label="Word details">
+    <p id="wbwPopupWord" class="wbw-popup-word" lang="ar" dir="rtl"></p>
+    <p id="wbwPopupTranslit" class="wbw-popup-translit"></p>
+    <p id="wbwPopupGloss" class="wbw-popup-gloss"></p>
+  </div>
+
   <noscript><p class="noscript-message">This Quran reader needs JavaScript enabled to load the surahs.</p></noscript>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=2026.12.08.4"></script>
+  <script src="app.js?v=2026.12.09.2"></script>
 </body>
 </html>

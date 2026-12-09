@@ -119,3 +119,68 @@ needed — keep the current API and add a translation picker.
   `page_number`s. With no verified Indo-Pak page data, Indo-Pak ships
   as the Nastaliq font view (continuous), labeled as such in the
   picker.
+
+## Addendum 3 (Dec 9) — Echo CORS, translations, word data, search, mic alignment
+
+- **EveryAyah sends CORS headers; the AlQuran Cloud CDN does not.**
+  Ranged GETs with `Origin: https://al-quran-al-ghani.vercel.app`
+  against `https://everyayah.com/data/{folder}/SSSAAA.mp3` (samples
+  001001, 002255, 036001, 114006) returned HTTP 206, `audio/mpeg`, and
+  `Access-Control-Allow-Origin: *` for 12 of the 13 reciters. Folder
+  map used for Echo routing (and Dosari playback): Alafasy
+  `Alafasy_128kbps`, Husary `Husary_128kbps`, Minshawi
+  `Minshawy_Murattal_128kbps`, Abdul Basit
+  `Abdul_Basit_Murattal_192kbps`, Hudhaify `Hudhaify_128kbps`, Maher
+  Al Muaiqly `MaherAlMuaiqly128kbps`, Saood ash-Shuraym
+  `Saood_ash-Shuraym_128kbps`, Ahmed ibn Ali al-Ajamy
+  `ahmed_ibn_ali_al_ajamy_128kbps`, Hani ar-Rifai
+  `Hani_Rifai_192kbps`, Abdullah Basfar `Abdullah_Basfar_192kbps`,
+  Muhammad Jibreel `Muhammad_Jibreel_128kbps`, Yasser Al-Dosari
+  `Yasser_Ad-Dussary_128kbps`. **Exception:** Ibrahim Akhdar's folders
+  (`Ibrahim_Akhdar_64kbps` / `_32kbps`) contain only zip archives and
+  PageMp3s — the per-ayah pattern 404s — so he has no Echo source and
+  keeps the fallback note. Echo therefore plays the same reciter's
+  EveryAyah file through the Web Audio graph; non-Echo playback is
+  unchanged. (Header-level verification only; a real in-browser audio
+  routing check needs the live site.)
+- **Translation editions** (from
+  `https://api.alquran.cloud/v1/edition/format/text`, fetched live;
+  text spot-verified for surah 1 and 36 on the Urdu and Persian
+  editions): `en.sahih` (default), `en.asad`, `en.pickthall`,
+  `ur.jalandhry` (RTL), `bn.bengali`, `fr.hamidullah`, `tr.diyanet`,
+  `id.indonesian`, `fa.fooladvand` (RTL), `hi.farooq`, `ru.kuliev`.
+- **Word-by-word** — Quran.com API v4, verified live:
+  `GET /api/v4/verses/by_chapter/{n}?words=true&word_fields=text_uthmani,translation,transliteration&per_page=50`
+  returns `verses[].words[]` with `char_type_name` ('word' vs the 'end'
+  ayah marker), `text_uthmani`, `translation.text`,
+  `transliteration.text`. The site aligns API words to its own word
+  spans by order and only when the counts match; otherwise the ayah
+  shows a "not available" note.
+- **Translation search** — Quran.com API v4, verified live:
+  `GET /api/v4/search?q={query}&size=20&page=1` returns
+  `search.results[]` with `verse_key`, Arabic `text`, and
+  `translations[]` whose text wraps matches in `<em>` tags. Snippets
+  are rebuilt as DOM text nodes (the `<em>` segments become
+  `<strong>`) — remote HTML is never injected.
+- **Mic matching** is now a token-level sequence alignment
+  (Needleman–Wunsch edit distance over alif-insensitively normalized
+  words) between the ayah and the accumulated final-result buffer:
+  matched = diagonal matches, missed = deletions the reciter has
+  moved past, wrong = substitutions. Three guards keep pace from
+  creating false mistakes: consecutive duplicate spoken tokens are
+  collapsed (stumbles) unless the ayah itself repeats the word;
+  split tokens are merged when their concatenation is the expected
+  word, and a trailing strict-prefix token counts as in-progress;
+  frontier deviations are held as "pending" and only committed when
+  the reciter moves past them or the ayah completes (a pending missed
+  word that is later said is discarded; a pending wrong word is not).
+- **Bookmarks sync** uses a `bookmarks` table in the site's Supabase
+  project — the SQL (table + RLS own-rows policies) is in
+  `supabase-bookmarks.sql` in the project root and must be run once in
+  the Supabase dashboard; the app treats every sync failure as
+  "local only" until then.
+- **Offline**: `sw.js` keeps three versioned caches — shell
+  (`alquran-shell-*`, cache-first), API (`alquran-api-*`,
+  stale-while-revalidate for AlQuran Cloud), and audio
+  (`alquran-audio-v1`, filled only by the explicit Download audio
+  button; audio hosts are cache-first reads, never auto-stored).
