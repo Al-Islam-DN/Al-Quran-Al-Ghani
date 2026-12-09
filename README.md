@@ -20,7 +20,7 @@ An internet connection is required because Quran text, translation, recitation a
 
 - Browse and search all 114 surahs
 - Read Uthmani Arabic with the Sahih International English translation
-- **13 reciters**, all with per-ayah audio: Mishary Rashid Alafasy, Mahmoud Khalil Al-Husary, Mohamed Siddiq El-Minshawi, Abdul Basit, Ali Al-Hudhaify, Maher Al Muaiqly, Saood ash-Shuraym, Ahmed ibn Ali al-Ajamy, Hani ar-Rifai, Abdullah Basfar, Muhammad Jibreel, Ibrahim Akhdar, and **Sheikh Yasser Al-Dosari**. Dosari's AlQuran Cloud edition is whole-surah only, so his per-ayah files come from EveryAyah (`Yasser_Ad-Dussary_128kbps`, verified live) — he works like every other reciter: per-ayah play, highlight, repeat, range repeat, speed, and Echo routing. The choice is remembered; if a reciter fails to load, playback falls back to Alafasy with a note
+- **13 reciters**, all with per-ayah audio: Mishary Rashid Alafasy, Mahmoud Khalil Al-Husary, Mohamed Siddiq El-Minshawi, Abdul Basit, Ali Al-Hudhaify, Maher Al Muaiqly, Saood ash-Shuraym, Ahmed ibn Ali al-Ajamy, Hani ar-Rifai, Abdullah Basfar, Muhammad Jibreel, Ibrahim Akhdar, and **Sheikh Yasser Al-Dosari**. Dosari's AlQuran Cloud edition is whole-surah only, Now it has the option to be displayed in our repeat section so his per-ayah files come from EveryAyah (`Yasser_Ad-Dussary_128kbps`, verified live) — he works like every other reciter: per-ayah play, highlight, repeat, range repeat, speed, and Echo routing. The choice is remembered; if a reciter fails to load, playback falls back to Alafasy with a note
 - Play individual ayahs or a whole surah sequentially, with highlight + auto-scroll
 - **Memorization repeat**: repeat each ayah 1x, 3x, 5x, 10x, 25x, 50x, or 100x (per-ayah play and Play-all), remembered between visits
 - **Ayah range repeat**: set "From ayah" and "To ayah" in the reader and press **Play range** to loop that passage — the whole From–To block repeats the chosen repeat count of times (the status line shows range, round, and ayah, e.g. "range 2–3 · round 2/3 · ayah 2"). When From = To it is exactly the per-ayah repeat. Play-all still plays the whole surah from the top, and the single-ayah play buttons ignore the range. The range is remembered per surah
@@ -72,3 +72,7 @@ To point the site at a different Supabase project instead:
 3. Replace the `SUPABASE_URL` and `SUPABASE_ANON_KEY` constants at the top of `app.js` with the new project's URL and public anon key.
 
 If either constant is emptied, the account panel simply explains that accounts are being set up, and the rest of the site works as normal.
+## If Any Mistakes Are Found Please Contact me with My Business details in my web, By Hovering Over the Made By Al-Islam MD Badge On the bottom right.
+
+# JAK For Checking Al-Islam MD's Quran Website!
+
