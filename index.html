@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Manrope:wght@400;500;600;700;800&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026.12.09.2">
+  <link rel="stylesheet" href="styles.css?v=2026.12.09.3">
 </head>
 <body>
   <header class="site-header">
@@ -194,44 +194,63 @@
           <label class="control-label" for="translationSelect">Translation</label>
           <select id="translationSelect" class="select-control"></select>
         </div>
+        <button id="editRecitationButton" class="button button-quiet" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="recitationPanel">✎ Edit recitation</button>
       </div>
 
-      <div class="reader-controls reader-controls-secondary" aria-label="Reciter, repeat, speed, script, mic and tafsir controls">
-        <div class="control-group">
-          <label class="control-label" for="reciterSelect">Reciter</label>
-          <select id="reciterSelect" class="select-control"></select>
+      <aside id="recitationPanel" class="recitation-panel" aria-label="Recitation settings" aria-hidden="true">
+        <div class="recitation-panel-head">
+          <h3 class="recitation-panel-title">Recitation</h3>
+          <button id="recitationClose" class="icon-button" type="button" aria-label="Close recitation settings">×</button>
         </div>
-        <div class="control-group">
-          <label class="control-label" for="repeatSelect">Repeat</label>
-          <select id="repeatSelect" class="select-control">
-            <option value="1">1x</option>
-            <option value="3">3x</option>
-            <option value="5">5x</option>
-            <option value="10">10x</option>
-            <option value="25">25x</option>
-            <option value="50">50x</option>
-            <option value="100">100x</option>
-          </select>
+        <div class="recitation-panel-body">
+          <div class="control-group">
+            <label class="control-label" for="reciterSelect">Reciter</label>
+            <select id="reciterSelect" class="select-control"></select>
+          </div>
+          <div class="control-group">
+            <label class="control-label" for="repeatSelect">Repeat</label>
+            <select id="repeatSelect" class="select-control">
+              <option value="1">1x</option>
+              <option value="3">3x</option>
+              <option value="5">5x</option>
+              <option value="10">10x</option>
+              <option value="25">25x</option>
+              <option value="50">50x</option>
+              <option value="100">100x</option>
+            </select>
+          </div>
+          <div class="control-group range-controls">
+            <label class="control-label" for="rangeFrom">From ayah</label>
+            <select id="rangeFrom" class="select-control range-select"></select>
+            <label class="control-label" for="rangeTo">To ayah</label>
+            <select id="rangeTo" class="select-control range-select"></select>
+            <button id="playRangeButton" class="button button-quiet" type="button">▶ Play range</button>
+          </div>
+          <div class="control-group">
+            <label class="control-label" for="speedSelect">Speed</label>
+            <select id="speedSelect" class="select-control">
+              <option value="0.5">0.5x</option>
+              <option value="0.75">0.75x</option>
+              <option value="1">1x</option>
+              <option value="1.25">1.25x</option>
+              <option value="1.5">1.5x</option>
+              <option value="2">2x</option>
+              <option value="2.5">2.5x</option>
+            </select>
+          </div>
+          <div class="control-group echo-controls">
+            <label class="toggle-control" for="echoToggle">
+              <input id="echoToggle" type="checkbox">
+              <span>Echo · Masjid al-Haram</span>
+            </label>
+            <input id="echoLevel" class="echo-slider" type="range" min="0" max="100" step="1" value="35" aria-label="Echo level">
+            <span id="echoLevelValue" class="echo-level-value">35%</span>
+            <p id="echoNote" class="echo-note" hidden></p>
+          </div>
         </div>
-        <div class="control-group range-controls">
-          <label class="control-label" for="rangeFrom">From ayah</label>
-          <select id="rangeFrom" class="select-control range-select"></select>
-          <label class="control-label" for="rangeTo">To ayah</label>
-          <select id="rangeTo" class="select-control range-select"></select>
-          <button id="playRangeButton" class="button button-quiet" type="button">▶ Play range</button>
-        </div>
-        <div class="control-group">
-          <label class="control-label" for="speedSelect">Speed</label>
-          <select id="speedSelect" class="select-control">
-            <option value="0.5">0.5x</option>
-            <option value="0.75">0.75x</option>
-            <option value="1">1x</option>
-            <option value="1.25">1.25x</option>
-            <option value="1.5">1.5x</option>
-            <option value="2">2x</option>
-            <option value="2.5">2.5x</option>
-          </select>
-        </div>
+      </aside>
+
+      <div class="reader-controls reader-controls-secondary" aria-label="Mushaf, mic, hifz, word by word, download and tafsir controls">
         <div class="control-group">
           <label class="control-label" for="mushafSelect">Mushaf</label>
           <select id="mushafSelect" class="select-control">
@@ -239,15 +258,6 @@
             <option value="uthmani15">Uthmani — 15-line pages</option>
             <option value="indopak">Indo-Pak — font view</option>
           </select>
-        </div>
-        <div class="control-group echo-controls">
-          <label class="toggle-control" for="echoToggle">
-            <input id="echoToggle" type="checkbox">
-            <span>Echo · Masjid al-Haram</span>
-          </label>
-          <input id="echoLevel" class="echo-slider" type="range" min="0" max="100" step="1" value="35" aria-label="Echo level">
-          <span id="echoLevelValue" class="echo-level-value">35%</span>
-          <p id="echoNote" class="echo-note" hidden></p>
         </div>
         <div class="control-group mic-controls">
           <button id="micToggle" class="button button-quiet" type="button" aria-pressed="false">🎤 Mic mode</button>
@@ -490,6 +500,6 @@
 
   <noscript><p class="noscript-message">This Quran reader needs JavaScript enabled to load the surahs.</p></noscript>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=2026.12.09.2"></script>
+  <script src="app.js?v=2026.12.09.3"></script>
 </body>
 </html>

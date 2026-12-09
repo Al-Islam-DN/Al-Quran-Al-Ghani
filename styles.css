@@ -16,7 +16,7 @@
   --muted-2: #7f8f7d;
   --danger: #ffb4a2;
   --shadow: 0 24px 70px rgba(0, 0, 0, 0.34);
-  --arabic-size: 2.45rem;
+  --arabic-size: 2.21rem;
 }
 
 * { box-sizing: border-box; }
@@ -399,9 +399,13 @@ main {
   text-align: center;
 }
 
+/* The Quran reading column is kept a little narrower than the page
+   (about 10% under the 1180px layout width) so the text box feels
+   calmer; page mode uses the same column so mushaf pages line up. */
+.ayah-list, .bismillah { width: 100%; max-width: 1060px; margin-inline: auto; }
 .ayah-list { display: grid; gap: 1rem; }
 .ayah-card {
-  padding: clamp(1.25rem, 3vw, 2rem);
+  padding: clamp(1.1rem, 2.6vw, 1.75rem);
   border: 1px solid var(--line-soft);
   border-radius: 26px;
   background: var(--panel);
@@ -516,6 +520,72 @@ main {
 
 .reader-controls-secondary { position: static; flex-wrap: wrap; justify-content: flex-start; row-gap: 0.7rem; }
 
+/* --- Edit recitation panel ---
+   The recitation settings (reciter, repeat, range, speed, echo) live in
+   a slide-in sheet so the slim playback bar stays uncluttered. While it
+   is open the reader column narrows to make room for it; playback is
+   never touched. Desktop: right side sheet. Mobile: top sheet. */
+
+.reader-view { transition: padding 300ms ease; }
+.reader-view.recitation-open { padding-right: 356px; }
+
+.recitation-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 60;
+  width: min(340px, 94vw);
+  height: 100dvh;
+  padding: 1.1rem 1.1rem 1.5rem;
+  border-left: 1px solid var(--line);
+  background: var(--panel-strong);
+  box-shadow: -24px 0 60px rgba(0, 0, 0, 0.42);
+  overflow-y: auto;
+  visibility: hidden;
+  transform: translateX(106%);
+  transition: transform 300ms ease, visibility 0s linear 300ms;
+}
+
+.recitation-panel.open {
+  visibility: visible;
+  transform: translateX(0);
+  transition: transform 300ms ease;
+}
+
+.recitation-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.recitation-panel-title { margin: 0; color: var(--gold-bright); font-size: 1.15rem; letter-spacing: 0.02em; }
+
+.recitation-panel-body { display: grid; gap: 1.05rem; }
+.recitation-panel .control-group { justify-content: space-between; width: 100%; }
+.recitation-panel .select-control { max-width: 11.5rem; }
+.recitation-panel .range-controls { row-gap: 0.6rem; }
+.recitation-panel .echo-controls { flex-wrap: wrap; }
+.recitation-panel .echo-note { flex-basis: 100%; }
+
+@media (max-width: 900px) {
+  .reader-view.recitation-open { padding-right: 0; padding-top: min(58dvh, 32rem); }
+  .recitation-panel {
+    top: 0;
+    right: 0;
+    left: 0;
+    width: auto;
+    height: auto;
+    max-height: 58dvh;
+    border-left: none;
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
+    transform: translateY(-106%);
+  }
+  .recitation-panel.open { transform: translateY(0); }
+}
+
 .select-control {
   min-height: 2.55rem;
   max-width: 16rem;
@@ -567,7 +637,10 @@ main {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+  width: 100%;
+  max-width: 1060px;
   margin: 0.9rem 0;
+  margin-inline: auto;
 }
 .page-nav[hidden] { display: none; }
 .page-label { color: var(--gold-bright); font-weight: 700; letter-spacing: 0.04em; }

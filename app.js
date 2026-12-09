@@ -161,6 +161,9 @@ const elements = {
   stopAudioButton: document.getElementById('stopAudioButton'),
   audioStatus: document.getElementById('audioStatus'),
   reciterNow: document.getElementById('reciterNow'),
+  editRecitationButton: document.getElementById('editRecitationButton'),
+  recitationPanel: document.getElementById('recitationPanel'),
+  recitationClose: document.getElementById('recitationClose'),
   reciterSelect: document.getElementById('reciterSelect'),
   repeatSelect: document.getElementById('repeatSelect'),
   rangeFrom: document.getElementById('rangeFrom'),
@@ -735,6 +738,7 @@ function updateContinueCard() {
 function showHome() {
   stopAudio();
   stopMic();
+  closeRecitationPanel();
   disconnectAyahObserver();
   state.currentSurah = null;
   state.ayahs = [];
@@ -1373,7 +1377,7 @@ function updateSurahNavigation() {
 
 function applyFontScale() {
   state.fontScale = Math.min(1.5, Math.max(0.8, state.fontScale));
-  elements.readerView.style.setProperty('--arabic-size', `${(2.45 * state.fontScale).toFixed(2)}rem`);
+  elements.readerView.style.setProperty('--arabic-size', `${(2.21 * state.fontScale).toFixed(2)}rem`);
   elements.fontSizeValue.textContent = `${Math.round(state.fontScale * 100)}%`;
   elements.fontDecrease.disabled = state.fontScale <= 0.8;
   elements.fontIncrease.disabled = state.fontScale >= 1.5;
@@ -1750,6 +1754,52 @@ function updateReciterUi() {
   elements.reciterNow.textContent = `Reciter: ${reciterName(state.reciter)}${suffix}`;
   if (elements.headerNote) {
     elements.headerNote.textContent = `Arabic · ${currentTranslation().short} · ${reciterName(state.reciter)} recitation`;
+  }
+}
+
+/* ---------------- Edit recitation panel ----------------
+   The recitation settings (reciter, repeat, range, speed, echo) live in
+   a slide-in panel so the playback bar stays slim. Opening it narrows
+   the reader via a class on the reader view; it never touches the
+   audio elements, so playback continues uninterrupted. The open state
+   is session-only — nothing about it is persisted. */
+
+const recitationPanelState = { open: false };
+
+function rescrollToPlayingAyah() {
+  if (state.queuePos < 0 || state.playingIndex < 0) return;
+  const ayah = state.ayahs[state.playingIndex];
+  if (!ayah) return;
+  // Wait out the 300ms layout transition, then make sure the playing
+  // ayah's highlight is back in view at its new, narrower position.
+  setTimeout(() => scrollToAyah(ayah.numberInSurah, 'auto'), 340);
+}
+
+function openRecitationPanel() {
+  if (recitationPanelState.open) return;
+  recitationPanelState.open = true;
+  elements.recitationPanel.classList.add('open');
+  elements.recitationPanel.setAttribute('aria-hidden', 'false');
+  elements.readerView.classList.add('recitation-open');
+  elements.editRecitationButton.setAttribute('aria-expanded', 'true');
+  rescrollToPlayingAyah();
+}
+
+function closeRecitationPanel() {
+  if (!recitationPanelState.open) return;
+  recitationPanelState.open = false;
+  elements.recitationPanel.classList.remove('open');
+  elements.recitationPanel.setAttribute('aria-hidden', 'true');
+  elements.readerView.classList.remove('recitation-open');
+  elements.editRecitationButton.setAttribute('aria-expanded', 'false');
+  rescrollToPlayingAyah();
+}
+
+function toggleRecitationPanel() {
+  if (recitationPanelState.open) {
+    closeRecitationPanel();
+  } else {
+    openRecitationPanel();
   }
 }
 
@@ -3461,19 +3511,19 @@ const TOUR_STEPS = [
     view: 'reader',
     target: () => elements.reciterSelect,
     title: 'Choose your reciter',
-    text: 'Pick from 13 reciters — Alafasy, Sheikh Yasser Al-Dosari, Husary, Minshawi, Abdul Basit and more. Your choice is remembered for next time.'
+    text: 'The Edit recitation panel holds the listening settings. Pick from 13 reciters — Alafasy, Sheikh Yasser Al-Dosari, Husary, Minshawi, Abdul Basit and more. Your choice is remembered for next time.'
   },
   {
     view: 'reader',
     target: () => elements.playAllButton,
     title: 'Play all, at your pace',
-    text: 'Play the whole surah with ayah-by-ayah highlighting, and use the Speed control below to slow down to 0.5x or speed up to 2.5x.'
+    text: 'Play the whole surah with ayah-by-ayah highlighting, and use the Speed control in the Edit recitation panel to slow down to 0.5x or speed up to 2.5x.'
   },
   {
     view: 'reader',
     target: () => elements.repeatSelect,
     title: 'Repeat for memorization',
-    text: 'Set any ayah to repeat up to 100 times — or choose a From–To range of ayahs and repeat the whole passage with Play range. Perfect for memorizing little by little.'
+    text: 'In the Edit recitation panel, set any ayah to repeat up to 100 times — or choose a From–To range of ayahs and repeat the whole passage with Play range. Perfect for memorizing little by little.'
   },
   {
     view: 'reader',
@@ -3561,6 +3611,9 @@ async function tourShowStep(index, direction = 1) {
     await tourPrepareView(step.view);
     if (!tourState.active) return;
     const el = step.target();
+    // Recitation controls live in the Edit recitation panel — open it
+    // so steps pointing at them land on a visible target.
+    if (el && elements.recitationPanel.contains(el)) openRecitationPanel();
     if (el && isElementShown(el)) {
       tourState.index = i;
       tourRenderStep(el, step);
@@ -3598,6 +3651,7 @@ function startTour() {
 function endTour() {
   if (!tourState.active) return;
   tourState.active = false;
+  closeRecitationPanel();
   elements.tourOverlay.hidden = true;
   document.removeEventListener('keydown', tourKeydown, true);
   window.removeEventListener('resize', tourReposition);
@@ -4561,6 +4615,11 @@ function installEventListeners() {
   });
   elements.translationToggle.addEventListener('change', () => setTranslationVisible(elements.translationToggle.checked));
   elements.playAllButton.addEventListener('click', togglePlayAll);
+  elements.editRecitationButton.addEventListener('click', toggleRecitationPanel);
+  elements.recitationClose.addEventListener('click', closeRecitationPanel);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && recitationPanelState.open) closeRecitationPanel();
+  });
   elements.playRangeButton.addEventListener('click', toggleRangePlayback);
   elements.stopAudioButton.addEventListener('click', stopAudio);
   elements.reciterSelect.addEventListener('change', handleReciterChange);
