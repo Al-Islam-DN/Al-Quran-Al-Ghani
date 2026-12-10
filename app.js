@@ -142,6 +142,13 @@ const elements = {
   readerView: document.getElementById('readerView'),
   brandButton: document.getElementById('brandButton'),
   headerNote: document.getElementById('headerNote'),
+  hijriDate: document.getElementById('hijriDate'),
+  randomAyahButton: document.getElementById('randomAyahButton'),
+  exportBookmarksButton: document.getElementById('exportBookmarksButton'),
+  goToAyahForm: document.getElementById('goToAyahForm'),
+  goToAyahInput: document.getElementById('goToAyahInput'),
+  goToAyahHint: document.getElementById('goToAyahHint'),
+  surahInfo: document.getElementById('surahInfo'),
   surahSearch: document.getElementById('surahSearch'),
   surahGrid: document.getElementById('surahGrid'),
   surahCount: document.getElementById('surahCount'),
@@ -406,6 +413,7 @@ const state = {
   surahCache: new Map(),
   tafsirCache: new Map(),
   playingIndex: -1,
+  focusIndex: -1,
   surahFilePlaying: false,
   playbackMode: null,
   queue: [],
@@ -530,13 +538,13 @@ function readBooleanSetting(key, fallback) {
 }
 
 function revelationLabel(type) {
-  if (type === 'Meccan') return 'Makkah';
-  if (type === 'Medinan') return 'Madinah';
+  if (type === 'Meccan') return 'Makki';
+  if (type === 'Medinan') return 'Madani';
   return type || '';
 }
 
 function surahMeta(surah) {
-  return `${surah.numberOfAyahs} verses · ${revelationLabel(surah.revelationType)}`;
+  return `${surah.numberOfAyahs} ayahs · ${revelationLabel(surah.revelationType)}`;
 }
 
 function reciterName(id) {
@@ -656,7 +664,12 @@ async function loadSurahs() {
     renderSurahList();
     updateContinueCard();
     renderBookmarksList();
+    if (elements.randomAyahButton) elements.randomAyahButton.disabled = false;
     loadDailyAyah();
+    // A shared #surah:ayah link opens straight at that ayah. The
+    // first-visit notice / mushaf picker / tour sequence is untouched
+    // (it runs from init/notice dismissal, never stacked).
+    openDeepLinkIfAny();
   } catch (error) {
     renderSurahList();
     setStatus(elements.homeStatus, 'We could not load the surah list. Please check your connection and try again.', {
@@ -870,8 +883,9 @@ async function openSurah(surahNumber, targetAyah = null) {
     renderAyahs();
     saveLastRead(surahNumber, ayahToSave);
 
+    state.focusIndex = ayahToSave - 1;
     if (targetAyah) {
-      requestAnimationFrame(() => scrollToAyah(targetAyah, 'auto'));
+      requestAnimationFrame(() => highlightAyah(targetAyah, 'auto'));
     }
   } catch (error) {
     if (!state.currentSurah || state.currentSurah.number !== surahNumber) return;
@@ -887,6 +901,17 @@ function renderReaderHeader(surah) {
   elements.readerArabicName.textContent = surah.name;
   elements.readerEnglishName.textContent = surah.englishName;
   elements.readerTranslationName.textContent = surah.englishNameTranslation;
+  if (elements.surahInfo) {
+    const parts = [revelationLabel(surah.revelationType), `${surah.numberOfAyahs} ayahs`];
+    if (surah.englishNameTranslation) parts.push(`“${surah.englishNameTranslation}”`);
+    elements.surahInfo.textContent = parts.filter(Boolean).join(' · ');
+  }
+  if (elements.goToAyahInput) {
+    elements.goToAyahInput.max = String(surah.numberOfAyahs);
+    elements.goToAyahInput.placeholder = `Ayah 1–${surah.numberOfAyahs}`;
+    elements.goToAyahInput.value = '';
+  }
+  if (elements.goToAyahHint) elements.goToAyahHint.textContent = '';
 }
 
 function ayahDisplayText(surah, ayah) {
@@ -999,7 +1024,7 @@ function renderAyahs() {
       actions.append(revealButton);
     }
 
-    actions.append(playButton, micButton, bookmarkButton);
+    actions.append(playButton, micButton, bookmarkButton, makeCopyAyahButton(ayah), makeShareAyahButton(ayah));
     top.append(badge, actions);
 
     // Word / ayah clicks, in priority order (buttons keep their own
@@ -1307,6 +1332,7 @@ function renderBookmarksList() {
   if (!elements.bookmarksSection || !elements.bookmarksList) return;
   const entries = state.bookmarks.slice().sort((a, b) => a.surah - b.surah || a.ayah - b.ayah);
   elements.bookmarksSection.hidden = entries.length === 0;
+  if (elements.exportBookmarksButton) elements.exportBookmarksButton.disabled = entries.length === 0;
   elements.bookmarksSyncNote.textContent = authState.user
     ? 'Bookmarks sync to your account.'
     : 'Bookmarks are saved on this device. Sign in to sync them to your account.';
@@ -1347,6 +1373,291 @@ function renderBookmarksList() {
     row.append(jump, noteInput, saveNote, remove);
     elements.bookmarksList.append(row);
   });
+}
+
+/* ---------------- Quick features: copy/share ayah, deep links,
+   go-to-ayah, keyboard shortcuts, hijri date, random ayah,
+   bookmarks export ---------------- */
+
+function ayahReference(surah, ayahNumber) {
+  return `Surah ${surah.englishName} ${surah.number}:${ayahNumber}`;
+}
+
+function ayahShareText(surah, ayah) {
+  const lines = [ayahDisplayText(surah, ayah)];
+  if (ayah.translation) lines.push(ayah.translation);
+  lines.push(`— ${ayahReference(surah, ayah.numberInSurah)}`);
+  return lines.join('\n');
+}
+
+function ayahDeepLink(surahNumber, ayahNumber) {
+  return `${window.location.origin}${window.location.pathname}#${surahNumber}:${ayahNumber}`;
+}
+
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (error) {
+      // Fall through to the legacy path (permission denied, etc.).
+    }
+  }
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok;
+  } catch (error) {
+    return false;
+  }
+}
+
+function flashAyahButton(button, label) {
+  if (!button.dataset.label) button.dataset.label = button.textContent;
+  button.textContent = label;
+  button.classList.add('copied');
+  window.clearTimeout(button._flashTimer);
+  button._flashTimer = window.setTimeout(() => {
+    button.textContent = button.dataset.label;
+    button.classList.remove('copied');
+  }, 1800);
+}
+
+function makeCopyAyahButton(ayah) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ayah-action ayah-copy-button';
+  button.dataset.ayah = String(ayah.numberInSurah);
+  button.textContent = '⧉';
+  button.title = 'Copy ayah';
+  button.setAttribute('aria-label', `Copy ayah ${ayah.numberInSurah}`);
+  button.addEventListener('click', async (event) => {
+    event.stopPropagation();
+    if (!state.currentSurah) return;
+    const ok = await copyTextToClipboard(ayahShareText(state.currentSurah, ayah));
+    flashAyahButton(button, ok ? 'Copied ✓' : 'Copy failed');
+  });
+  return button;
+}
+
+function makeShareAyahButton(ayah) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ayah-action ayah-share-button';
+  button.dataset.ayah = String(ayah.numberInSurah);
+  button.textContent = '↗';
+  button.title = 'Share ayah';
+  button.setAttribute('aria-label', `Share ayah ${ayah.numberInSurah}`);
+  button.addEventListener('click', async (event) => {
+    event.stopPropagation();
+    if (!state.currentSurah) return;
+    const surah = state.currentSurah;
+    const url = ayahDeepLink(surah.number, ayah.numberInSurah);
+    const text = ayahShareText(surah, ayah);
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: ayahReference(surah, ayah.numberInSurah), text, url });
+        return;
+      } catch (error) {
+        if (error && error.name === 'AbortError') return; // user cancelled
+        // Any other share failure falls back to copying the link.
+      }
+    }
+    const ok = await copyTextToClipboard(url);
+    flashAyahButton(button, ok ? 'Link copied ✓' : 'Copy failed');
+  });
+  return button;
+}
+
+// Scroll to an ayah (flipping the mushaf page when needed) and flash
+// a brief highlight on it.
+function highlightAyah(ayahNumber, behavior = 'smooth') {
+  state.focusIndex = ayahNumber - 1;
+  scrollToAyah(ayahNumber, behavior);
+  const targets = document.querySelectorAll(
+    `.ayah-card[data-ayah="${ayahNumber}"], .ayah-run[data-ayah="${ayahNumber}"]`
+  );
+  targets.forEach((target) => target.classList.add('ayah-flash'));
+  window.setTimeout(() => {
+    targets.forEach((target) => target.classList.remove('ayah-flash'));
+  }, 2400);
+}
+
+function parseAyahHash(hash) {
+  const match = String(hash || '').match(/^#(\d{1,3}):(\d{1,3})$/);
+  if (!match) return null;
+  return { surah: Number(match[1]), ayah: Number(match[2]) };
+}
+
+function openDeepLinkIfAny() {
+  const target = parseAyahHash(window.location.hash);
+  if (!target || !state.surahs.length) return false;
+  const surah = state.surahs.find((item) => item.number === target.surah);
+  if (!surah || target.ayah < 1 || target.ayah > surah.numberOfAyahs) return false;
+  openSurah(target.surah, target.ayah);
+  return true;
+}
+
+function handleGoToAyah(event) {
+  event.preventDefault();
+  if (!state.currentSurah) return;
+  const count = state.currentSurah.numberOfAyahs;
+  const value = Number(elements.goToAyahInput.value);
+  if (!Number.isInteger(value) || value < 1 || value > count) {
+    elements.goToAyahHint.textContent = `Enter 1–${count}`;
+    elements.goToAyahForm.classList.remove('shake');
+    // Restart the shake animation even on repeated invalid submits.
+    void elements.goToAyahForm.offsetWidth;
+    elements.goToAyahForm.classList.add('shake');
+    elements.goToAyahInput.focus();
+    elements.goToAyahInput.select();
+    return;
+  }
+  elements.goToAyahHint.textContent = '';
+  highlightAyah(value);
+}
+
+function keyboardAyahIndex() {
+  if (state.playingIndex >= 0) return state.playingIndex;
+  if (state.focusIndex >= 0 && state.focusIndex < state.ayahs.length) return state.focusIndex;
+  return 0;
+}
+
+function anyOverlayOpen() {
+  return [elements.noticeOverlay, elements.mushafOverlay, elements.accountOverlay,
+    elements.tourOverlay, elements.tourPrompt]
+    .some((el) => el && !el.hidden)
+    || (typeof recitationPanelState !== 'undefined' && recitationPanelState.open)
+    || (typeof tourState !== 'undefined' && tourState.active);
+}
+
+function handleReaderKeys(event) {
+  if (![' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  if (!state.currentSurah || !state.ayahs.length || elements.readerView.hidden) return;
+  const target = event.target;
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+    || target instanceof HTMLSelectElement
+    || (target instanceof HTMLElement && target.isContentEditable)) return;
+  if (anyOverlayOpen()) return;
+  // Space on a focused button/link keeps its native activation.
+  if (event.key === ' ' && target instanceof Element && target.closest('button, a')) return;
+
+  event.preventDefault();
+  if (event.key === ' ') {
+    if (state.queuePos >= 0) togglePauseResume();
+    else if (isSurahFileMode()) togglePlayAll();
+    else toggleAyahPlayback(keyboardAyahIndex());
+    return;
+  }
+  // RTL reading flow: ← moves forward to the next ayah, → back.
+  const step = event.key === 'ArrowLeft' ? 1 : -1;
+  const nextIndex = Math.min(state.ayahs.length - 1, Math.max(0, keyboardAyahIndex() + step));
+  state.focusIndex = nextIndex;
+  highlightAyah(state.ayahs[nextIndex].numberInSurah);
+  if (state.queuePos >= 0 && !isSurahFileMode()) {
+    startQueuedPlayback('single', nextIndex);
+  }
+}
+
+function formatHijriDate(date = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {
+      day: 'numeric', month: 'long', year: 'numeric'
+    }).formatToParts(date);
+    const get = (type) => {
+      const part = parts.find((item) => item.type === type);
+      return part ? part.value : '';
+    };
+    const day = get('day');
+    const month = get('month');
+    const year = get('year');
+    if (!day || !month || !year) return '';
+    return `${day} ${month} ${year} AH`;
+  } catch (error) {
+    return '';
+  }
+}
+
+function renderHijriDate() {
+  if (!elements.hijriDate) return;
+  const text = formatHijriDate();
+  elements.hijriDate.textContent = text;
+  elements.hijriDate.hidden = !text;
+}
+
+// Uniform over every ayah in the Quran (weighted by surah length),
+// so long surahs appear proportionally more often.
+function pickRandomAyah(random = Math.random) {
+  if (!state.surahs.length) return null;
+  const total = state.surahs.reduce((sum, surah) => sum + surah.numberOfAyahs, 0);
+  let ticket = Math.floor(random() * total);
+  for (const surah of state.surahs) {
+    if (ticket < surah.numberOfAyahs) return { surah: surah.number, ayah: ticket + 1 };
+    ticket -= surah.numberOfAyahs;
+  }
+  const last = state.surahs[state.surahs.length - 1];
+  return { surah: last.number, ayah: last.numberOfAyahs };
+}
+
+function openRandomAyah() {
+  const pick = pickRandomAyah();
+  if (pick) openSurah(pick.surah, pick.ayah);
+}
+
+function bookmarkArabicSnippet(entry) {
+  // Arabic text is only included when that surah is already loaded
+  // this session — export never triggers a fetch.
+  for (const [key, result] of state.surahCache.entries()) {
+    if (Number(String(key).split('|')[0]) !== entry.surah) continue;
+    const ayah = (result.ayahs || []).find((item) => item.numberInSurah === entry.ayah);
+    if (ayah) {
+      const surah = state.surahs.find((item) => item.number === entry.surah);
+      return surah ? ayahDisplayText(surah, ayah) : ayah.arabic;
+    }
+  }
+  return '';
+}
+
+function buildBookmarksExportText() {
+  const entries = state.bookmarks.slice().sort((a, b) => a.surah - b.surah || a.ayah - b.ayah);
+  const lines = ['Al-Quran Al Ghani — my bookmarked ayahs', ''];
+  entries.forEach((entry) => {
+    const surah = state.surahs.find((item) => item.number === entry.surah);
+    lines.push(surah ? ayahReference(surah, entry.ayah) : `Surah ${entry.surah}:${entry.ayah}`);
+    const arabic = bookmarkArabicSnippet(entry);
+    if (arabic) lines.push(arabic);
+    if (entry.note) lines.push(`Note: ${entry.note}`);
+    lines.push(ayahDeepLink(entry.surah, entry.ayah));
+    lines.push('');
+  });
+  return lines.join('\n');
+}
+
+function downloadBookmarks() {
+  if (!state.bookmarks.length) return;
+  const text = buildBookmarksExportText();
+  const filename = 'al-quran-al-ghani-bookmarks.txt';
+  let url = '';
+  try {
+    url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  } catch (error) {
+    url = `data:text/plain;charset=utf-8,${encodeURIComponent(text)}`;
+  }
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  if (url.startsWith('blob:')) window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function scrollToAyah(ayahNumber, behavior = 'smooth') {
@@ -1951,7 +2262,7 @@ function renderMushafAyahs() {
     bookmarkButton.setAttribute('aria-pressed', 'false');
     bookmarkButton.addEventListener('click', () => toggleBookmark(ayah.numberInSurah));
 
-    groupEl.append(playButton, micButton, bookmarkButton);
+    groupEl.append(playButton, micButton, bookmarkButton, makeCopyAyahButton(ayah), makeShareAyahButton(ayah));
     tools.append(groupEl);
   });
   page.append(tools);
@@ -3959,9 +4270,8 @@ function qiblaBearing(lat, lng) {
   return (Math.atan2(y, x) / rad + 360) % 360;
 }
 
-function computeNextPrayer() {
+function computeNextPrayer(now = new Date()) {
   if (!state.prayer.todayTimes) return null;
-  const now = new Date();
   for (const entry of state.prayer.todayTimes) {
     if (entry.date > now) return { name: entry.name, at: entry.date, tomorrow: false };
   }
@@ -3971,6 +4281,16 @@ function computeNextPrayer() {
   const at = new Date(fajr.date);
   at.setDate(at.getDate() + 1);
   return { name: 'Fajr', at, tomorrow: true };
+}
+
+function formatCountdownWords(ms) {
+  if (ms < 60000) return 'less than a minute';
+  const totalMinutes = Math.ceil(ms / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m`;
+  return 'less than a minute';
 }
 
 function formatCountdown(ms) {
@@ -3988,7 +4308,7 @@ function refreshNextPrayer() {
     return;
   }
   elements.prayerNext.hidden = false;
-  elements.prayerNextLabel.textContent = `Next prayer: ${next.name}${next.tomorrow ? ' (tomorrow)' : ''} · ${formatTime12h(next.at.getHours(), next.at.getMinutes())}`;
+  elements.prayerNextLabel.textContent = `Next: ${next.name}${next.tomorrow ? ' (tomorrow)' : ''} in ${formatCountdownWords(next.at - new Date())} · ${formatTime12h(next.at.getHours(), next.at.getMinutes())}`;
   elements.prayerCountdown.textContent = formatCountdown(next.at - new Date());
   document.querySelectorAll('.prayer-time').forEach((card) => {
     card.classList.toggle('next', card.dataset.prayer === next.name);
@@ -5303,6 +5623,11 @@ function installEventListeners() {
     if (state.dailyAyah) openSurah(state.dailyAyah.surah, state.dailyAyah.ayah);
   });
   elements.dailyAyahShare.addEventListener('click', shareDailyAyahImage);
+  if (elements.randomAyahButton) elements.randomAyahButton.addEventListener('click', openRandomAyah);
+  if (elements.exportBookmarksButton) elements.exportBookmarksButton.addEventListener('click', downloadBookmarks);
+  if (elements.goToAyahForm) elements.goToAyahForm.addEventListener('submit', handleGoToAyah);
+  document.addEventListener('keydown', handleReaderKeys);
+  window.addEventListener('hashchange', openDeepLinkIfAny);
   document.addEventListener('click', (event) => {
     if (elements.wordTip && !elements.wordTip.hidden
       && event.target instanceof Element
@@ -5560,6 +5885,7 @@ function populateSelects() {
 }
 
 function init() {
+  renderHijriDate();
   initNotice();
   installEventListeners();
   initAuth();

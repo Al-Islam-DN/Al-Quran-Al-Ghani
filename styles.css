@@ -1402,3 +1402,33 @@ body.script-indopak .bismillah { line-height: 2.4; }
 .search-result-head { color: var(--gold-bright); font-weight: 800; font-size: 0.9rem; }
 .search-result-snippet { color: #ccd7c7; line-height: 1.6; }
 .search-result-snippet strong { color: var(--gold-bright); }
+
+/* --- Quick features: hijri date, go-to-ayah, copy/share, random,
+   surah info, keyboard hint, ayah flash highlight --- */
+.hijri-date { color: var(--muted); font-size: 0.88rem; font-weight: 600; white-space: nowrap; }
+.hijri-date[hidden] { display: none; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; justify-content: center; }
+.surah-info { margin: 0.35rem 0 0; color: var(--muted); font-size: 0.95rem; font-weight: 600; }
+.go-to-ayah { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.go-to-ayah-input {
+  width: 6.2rem; min-height: 2.6rem; padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line-soft); border-radius: 999px;
+  color: var(--text); background: rgba(3, 12, 8, 0.6); font: inherit; outline: none;
+}
+.go-to-ayah-input:focus { border-color: var(--gold); box-shadow: 0 0 0 4px rgba(214, 183, 94, 0.13); }
+.go-to-ayah-hint { color: #f0a8a8; font-size: 0.86rem; font-weight: 700; }
+.go-to-ayah.shake { animation: go-to-shake 0.35s ease; }
+@keyframes go-to-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+.ayah-action.ayah-copy-button, .ayah-action.ayah-share-button { font-size: 0.95rem; }
+.ayah-action.copied { width: auto; padding: 0 0.7rem; color: var(--gold-bright); border-color: rgba(240, 212, 136, 0.7); font-size: 0.82rem; font-weight: 800; }
+.ayah-card.ayah-flash { border-color: rgba(240, 212, 136, 0.95); background: rgba(84, 66, 18, 0.55); transition: background 0.4s ease, border-color 0.4s ease; }
+.ayah-run.ayah-flash .word { background: rgba(240, 212, 136, 0.35); border-radius: 6px; }
+.keyboard-hint { margin: 1.4rem 0 0; text-align: center; color: var(--muted-2); font-size: 0.84rem; font-weight: 600; }
+@media (max-width: 720px) {
+  .hijri-date { display: none; }
+  .go-to-ayah { justify-content: center; }
+}
