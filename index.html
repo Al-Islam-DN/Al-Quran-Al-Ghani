@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Manrope:wght@400;500;600;700;800&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026.12.09.3">
+  <link rel="stylesheet" href="styles.css?v=2026.12.09.4">
 </head>
 <body>
   <header class="site-header">
@@ -255,8 +255,8 @@
           <label class="control-label" for="mushafSelect">Mushaf</label>
           <select id="mushafSelect" class="select-control">
             <option value="regular">Regular</option>
-            <option value="uthmani15">Uthmani — 15-line pages</option>
-            <option value="indopak">Indo-Pak — font view</option>
+            <option value="uthmani15">Uthmani — 15-line</option>
+            <option value="indopak">Indo-Pak — 15-line</option>
           </select>
         </div>
         <div class="control-group mic-controls">
@@ -352,12 +352,12 @@
           <span class="mushaf-option-blurb">The familiar scrolling list of ayahs, with translation and audio for each ayah.</span>
         </button>
         <button class="mushaf-option" type="button" data-mushaf="uthmani15">
-          <span class="mushaf-option-title">Uthmani — 15-line pages</span>
-          <span class="mushaf-option-blurb">Read page by page like the printed Madani mushaf (604 pages), in the Uthmani script.</span>
+          <span class="mushaf-option-title">Uthmani — 15-line</span>
+          <span class="mushaf-option-blurb">The printed Madani mushaf, page by page — real 15-line pages (604 pages), in the Uthmani script.</span>
         </button>
         <button class="mushaf-option" type="button" data-mushaf="indopak">
-          <span class="mushaf-option-title">Indo-Pak</span>
-          <span class="mushaf-option-blurb">Indo-Pak font view — the Nastaliq-style script, as a continuous list.</span>
+          <span class="mushaf-option-title">Indo-Pak — 15-line</span>
+          <span class="mushaf-option-blurb">Indo-Pak (Nastaliq) script in our own 15-line typesetting — exactly 15 lines on every page, set by this app.</span>
         </button>
       </div>
       <button id="mushafSkip" class="button button-quiet" type="button">Skip — use Regular</button>
@@ -492,14 +492,13 @@
     </div>
   </div>
 
-  <div id="wbwPopup" class="wbw-popup" hidden role="dialog" aria-label="Word details">
-    <p id="wbwPopupWord" class="wbw-popup-word" lang="ar" dir="rtl"></p>
-    <p id="wbwPopupTranslit" class="wbw-popup-translit"></p>
-    <p id="wbwPopupGloss" class="wbw-popup-gloss"></p>
+  <div id="wordTip" class="word-tip" hidden aria-hidden="true">
+    <span id="wordTipGloss" class="word-tip-gloss"></span>
+    <span id="wordTipTranslit" class="word-tip-translit"></span>
   </div>
 
   <noscript><p class="noscript-message">This Quran reader needs JavaScript enabled to load the surahs.</p></noscript>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=2026.12.09.3"></script>
+  <script src="app.js?v=2026.12.09.4"></script>
 </body>
 </html>

@@ -120,6 +120,38 @@ needed — keep the current API and add a translation picker.
   as the Nastaliq font view (continuous), labeled as such in the
   picker.
 
+## Addendum 4 (Dec 9) — TRUE 15-line mushaf data (per-word line numbers)
+
+Verified live against the Quran.com API v4 before building:
+
+- **Uthmani (Madani) line data: REAL.**
+  `GET https://api.quran.com/api/v4/verses/by_page/1?words=true&word_fields=transliteration,translation,line_number,page_number&per_page=50`
+  returns every word with `line_number` and `page_number` (page 1:
+  ayah 1:1's words are all `line_number: 2, page_number: 1` — line 1
+  is the surah header zone). `GET /v4/verses/by_page/300?...` spans
+  lines 1–15. `GET /v4/verses/by_chapter/36?words=true&word_fields=text_uthmani,transliteration,translation,line_number,page_number`
+  gives the same per word (36:1 on page 440, line 6), and each verse
+  carries `juz_number`. So the Madani 604-page / 15-line layout is
+  exactly reproducible: the Uthmani 15-line mode groups the open
+  surah's words by (page, line) from `by_chapter` (which also feeds
+  word-by-word) and renders exactly 15 line rows per page.
+- **Indo-Pak line data: NOT available — checked exhaustively.**
+  `GET /v4/verses/by_page/1?mushaf=3&words=true&word_fields=text_indopak,transliteration,translation,line_number,page_number`
+  returns real Indo-Pak word text (`text_indopak`), but with the
+  SAME Madani pagination. Cross-checks: `by_chapter/36` with
+  `mushaf` = 2, 3, 4, 5, 6 and 7 all return 36:1 at page 440, line 6
+  (identical to the default mushaf), and `by_chapter/114?mushaf=3`
+  ends at page 604 — the `mushaf` parameter changes only the word
+  TEXT, never the pagination. No endpoint exposes the Indo-Pak
+  mushaf's own page/line breaks. (`text_indopak` also works via
+  `word_fields` on `by_chapter` without any `mushaf` parameter.)
+- **Consequence:** Uthmani — 15-line renders the real printed pages.
+  Indo-Pak — 15-line is OUR OWN TYPESETTING: the API's Indo-Pak word
+  text is measured in the browser (canvas measureText in the
+  Nastaliq typeface) and packed greedily into lines of the page
+  width, 15 lines per page — a genuine 15-lines-per-page view whose
+  breaks are computed by this app, and the picker copy says so.
+
 ## Addendum 3 (Dec 9) — Echo CORS, translations, word data, search, mic alignment
 
 - **EveryAyah sends CORS headers; the AlQuran Cloud CDN does not.**

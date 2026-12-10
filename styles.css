@@ -663,6 +663,79 @@ main {
 .mushaf-option-title { font-weight: 800; color: var(--gold-bright); }
 .mushaf-option-blurb { color: #c3cec4; font-size: 0.92rem; line-height: 1.5; }
 
+/* --- 15-line mushaf pages --- */
+
+.mushaf-page {
+  border: 1px solid rgba(214, 183, 94, 0.45);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(214, 183, 94, 0.06), rgba(214, 183, 94, 0.02));
+  padding: 1.1rem 1.4rem 1.25rem;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.22);
+}
+.mushaf-probe { width: 100%; }
+.mushaf-page-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.55rem;
+  margin-bottom: 0.7rem;
+  border-bottom: 1px solid rgba(214, 183, 94, 0.3);
+  color: var(--gold-bright);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+.mushaf-surah-head {
+  margin: 0.2rem 0 0.4rem;
+  padding: 0.3rem 1rem;
+  border: 1px solid rgba(214, 183, 94, 0.5);
+  border-radius: 999px;
+  background: rgba(214, 183, 94, 0.1);
+  font-family: "Amiri Quran", serif;
+  font-size: calc(var(--arabic-size, 2.21rem) * 0.72);
+  line-height: 1.9;
+  text-align: center;
+  color: #fffdf4;
+}
+.mushaf-bismillah {
+  font-family: "Amiri Quran", serif;
+  font-size: calc(var(--arabic-size, 2.21rem) * 0.8);
+  line-height: 1.9;
+  text-align: center;
+  color: #fffdf4;
+  margin-bottom: 0.3rem;
+}
+.mushaf-lines { font-size: var(--arabic-size, 2.21rem); }
+.mushaf-line {
+  min-height: 1.9em;
+  line-height: 1.9;
+  text-align: justify;
+  text-justify: inter-word;
+  color: #fffdf4;
+}
+.mushaf-line-empty { border-bottom: 1px dotted rgba(214, 183, 94, 0.07); }
+.mushaf-lines .word { border-radius: 0.35em; padding: 0 0.06em; transition: background 160ms ease, color 160ms ease, top 160ms ease; }
+.ayah-end-marker { color: var(--gold-bright); font-size: 0.82em; white-space: nowrap; }
+.ayah-run.mic-active .word { background: rgba(53, 160, 109, 0.18); }
+.ayah-run.mic-complete .word { color: #ffe9a8; }
+.ayah-run.playing .word { background: rgba(214, 183, 94, 0.16); }
+.mushaf-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1.1rem;
+  margin-top: 1rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid rgba(214, 183, 94, 0.25);
+}
+.mushaf-ayah-tools { display: inline-flex; align-items: center; gap: 0.3rem; }
+.mushaf-ayah-label { color: var(--muted); font-size: 0.82rem; font-weight: 700; }
+.mushaf-translations { margin-top: 0.9rem; }
+.mushaf-translations .translation-text { margin: 0.35rem 0; }
+.mushaf-loading-note { color: var(--muted); font-weight: 700; text-align: center; margin: 2rem 0; }
+body.script-indopak .mushaf-line { line-height: 3.1; min-height: 3.1em; }
+body.script-indopak .mushaf-surah-head, body.script-indopak .mushaf-bismillah { font-family: "Noto Nastaliq Urdu", serif; line-height: 2.6; }
+
 /* --- Indo-Pak (Nastaliq) script mode --- */
 
 body.script-indopak .arabic-text,
@@ -1184,20 +1257,31 @@ body.script-indopak .bismillah { line-height: 2.4; }
 }
 .wbw-status { color: var(--muted); font-size: 0.86rem; font-weight: 700; }
 
-.wbw-popup {
+/* Floating word tip (Quran.com style): a small tag that hovers
+   directly over the word — the word lifts a little while it shows.
+   Absolutely positioned, so the text layout never shifts. */
+.word-tip {
   position: fixed;
   z-index: 1500;
-  padding: 0.9rem 1rem;
+  max-width: 240px;
+  padding: 0.45rem 0.7rem;
   border: 1px solid rgba(214, 183, 94, 0.55);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--panel-strong);
   box-shadow: var(--shadow);
   text-align: center;
+  pointer-events: none;
 }
-.wbw-popup[hidden] { display: none; }
-.wbw-popup-word { margin: 0; font-family: "Amiri Quran", serif; font-size: 1.9rem; color: #fffdf4; }
-.wbw-popup-translit { margin: 0.3rem 0 0; color: var(--gold-bright); font-weight: 800; font-style: italic; }
-.wbw-popup-gloss { margin: 0.25rem 0 0; color: #d9e1d2; font-weight: 600; }
+.word-tip[hidden] { display: none; }
+.word-tip-gloss { display: block; color: #fffdf4; font-weight: 700; font-size: 0.92rem; line-height: 1.35; }
+.word-tip-translit { display: block; margin-top: 0.15rem; color: var(--gold-bright); font-weight: 700; font-style: italic; font-size: 0.82rem; }
+.arabic-text .word.word-lifted, .mushaf-lines .word.word-lifted {
+  position: relative;
+  top: -0.09em;
+  color: var(--gold-bright);
+  background: rgba(214, 183, 94, 0.18);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
 
 /* --- Download audio (offline) --- */
 

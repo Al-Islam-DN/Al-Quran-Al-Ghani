@@ -212,10 +212,9 @@ const elements = {
   hifzHideAll: document.getElementById('hifzHideAll'),
   wbwToggle: document.getElementById('wbwToggle'),
   wbwStatus: document.getElementById('wbwStatus'),
-  wbwPopup: document.getElementById('wbwPopup'),
-  wbwPopupWord: document.getElementById('wbwPopupWord'),
-  wbwPopupTranslit: document.getElementById('wbwPopupTranslit'),
-  wbwPopupGloss: document.getElementById('wbwPopupGloss'),
+  wordTip: document.getElementById('wordTip'),
+  wordTipGloss: document.getElementById('wordTipGloss'),
+  wordTipTranslit: document.getElementById('wordTipTranslit'),
   downloadAudioButton: document.getElementById('downloadAudioButton'),
   downloadStatus: document.getElementById('downloadStatus'),
   dailyAyahCard: document.getElementById('dailyAyahCard'),
@@ -331,17 +330,20 @@ function readScriptSetting() {
 // script preference from before the picker existed maps across
 // (indopak → Indo-Pak, uthmani → Regular).
 // - regular:   the continuous ayah list.
-// - uthmani15: Madani page-by-page reading. AlQuran Cloud ayah objects
-//   carry a verified Madani `page` field (1..604), so the open surah is
-//   grouped by its real pages.
-// - indopak:   Nastaliq (Indo-Pak) font view, continuous. The Quran.com
-//   API's Indo-Pak text endpoint carries no Indo-Pak page numbers (its
-//   by_page endpoint only exposes Madani page numbers), so there is no
-//   verified Indo-Pak pagination to page by — checked live.
+// - uthmani15: TRUE 15-line Madani mushaf pages. The Quran.com API v4
+//   returns a verified `line_number` (1..15) and `page_number` (1..604)
+//   for every word (verses/by_chapter and verses/by_page, checked
+//   live), so each page is rendered with its real printed lines.
+// - indopak:   Indo-Pak 15-line, OUR OWN TYPESETTING. The same API was
+//   checked live for Indo-Pak pagination: every `mushaf` id (1..7)
+//   returns the SAME Madani page/line numbers (only the word text
+//   changes to text_indopak), and no Indo-Pak page data exists — so
+//   the Indo-Pak script is typeset in the browser into pages of
+//   exactly 15 lines, with breaks computed by this app.
 const MUSHAFS = [
   { id: 'regular', label: 'Regular', blurb: 'The familiar scrolling list of ayahs, with translation and audio for each ayah.' },
-  { id: 'uthmani15', label: 'Uthmani — 15-line pages', blurb: 'Read page by page like the printed Madani mushaf (604 pages), in the Uthmani script.' },
-  { id: 'indopak', label: 'Indo-Pak', blurb: 'Indo-Pak font view — the Nastaliq-style script, as a continuous list.' }
+  { id: 'uthmani15', label: 'Uthmani — 15-line', blurb: 'The printed Madani mushaf, page by page — real 15-line pages (604 pages), in the Uthmani script.' },
+  { id: 'indopak', label: 'Indo-Pak — 15-line', blurb: 'Indo-Pak (Nastaliq) script in our own 15-line typesetting — exactly 15 lines on every page, set by this app.' }
 ];
 
 function readMushafSetting() {
@@ -471,6 +473,17 @@ const state = {
     cache: new Map(),
     loading: false
   },
+  // Mushaf word data (same Quran.com payload as word-by-word — it also
+  // carries per-word line/page numbers and per-verse juz): the 15-line
+  // modes load it through ensureWordData even when word-by-word is off.
+  // `juz` maps surahNumber -> Map(ayahNumber -> juzNumber). `indopakSet`
+  // caches the Indo-Pak typesetting for the open surah.
+  mushafData: {
+    loading: false,
+    failed: new Set(),
+    juz: new Map()
+  },
+  indopakSet: null,
   // Bookmarks collection ({ surah, ayah, note, created_at }) — the
   // last-read star keeps its old meaning too; see the bookmarks section.
   bookmarks: [],
@@ -882,9 +895,34 @@ function ayahDisplayText(surah, ayah) {
     : ayah.arabic;
 }
 
+// The post-render pass shared by the card list and the mushaf page
+// renderer: font scale, bookmarks, range controls, playback UI, the
+// last-read observer, Mic highlighting, tafsir, word data, the
+// offline-download button and the page nav.
+function afterRender() {
+  applyFontScale();
+  markBookmarkedAyah();
+  populateRangeControls();
+  updatePlaybackUi();
+  observeAyahs();
+  if (state.mic.on) {
+    markMicActiveCard(false);
+    highlightMicWords();
+  }
+  if (state.tafsirOn) loadTafsir();
+  if (state.wbw.on) ensureWbwData();
+  updateDownloadUi();
+  updatePageNav();
+}
+
 function renderAyahs() {
   const surah = state.currentSurah;
   if (!surah) return;
+
+  if (isMushafMode()) {
+    renderMushafAyahs();
+    return;
+  }
 
   const showBismillah = surah.number !== 1 && surah.number !== 9;
   elements.bismillah.hidden = !showBismillah;
@@ -969,7 +1007,7 @@ function renderAyahs() {
     // - Hifz on: tapping a still-hidden word reveals just that word.
     // - Mic on: clicking the ayah moves the follow position to it, and
     //   clicking a word starts following from that word.
-    // - Word-by-word on: tapping a word opens its gloss popup.
+    // - Word-by-word on: tapping a word floats its gloss tip.
     article.addEventListener('click', (event) => {
       if (event.target.closest('button')) return;
       const wordSpan = event.target.closest('.word');
@@ -987,7 +1025,7 @@ function renderAyahs() {
         return;
       }
       if (state.wbw.on && wordIndex >= 0) {
-        showWbwPopup(wordSpan, index, wordIndex);
+        showWordTip(wordSpan, index, wordIndex);
       }
     });
 
@@ -1059,19 +1097,7 @@ function renderAyahs() {
     elements.ayahList.append(article);
   });
 
-  applyFontScale();
-  markBookmarkedAyah();
-  populateRangeControls();
-  updatePlaybackUi();
-  observeAyahs();
-  if (state.mic.on) {
-    markMicActiveCard(false);
-    highlightMicWords();
-  }
-  if (state.tafsirOn) loadTafsir();
-  if (state.wbw.on) ensureWbwData();
-  updateDownloadUi();
-  updatePageNav();
+  afterRender();
 }
 
 function markBookmarkedAyah() {
@@ -1358,7 +1384,7 @@ function observeAyahs() {
     }
   }, { rootMargin: '-35% 0px -50% 0px', threshold: 0.05 });
 
-  document.querySelectorAll('.ayah-card').forEach((card) => state.ayahObserver.observe(card));
+  document.querySelectorAll('.ayah-card, .ayah-run').forEach((card) => state.ayahObserver.observe(card));
 }
 
 function disconnectAyahObserver() {
@@ -1396,14 +1422,34 @@ function applyScript() {
   elements.mushafSelect.value = state.mushaf;
 }
 
-// Page mode is the Uthmani 15-line mushaf: the open surah's ayahs are
-// grouped by their real Madani page numbers. (Indo-Pak has no verified
-// page data — see the MUSHAFS note — so it reads as a continuous list.)
+// The two 15-line mushaf modes: Uthmani renders the real Madani pages
+// (per-word line data from the Quran.com API); Indo-Pak renders our own
+// 15-line typesetting of the Indo-Pak script. Both are paged: one page
+// at a time, positioned by state.pageIndex into pageGroups().
+function isMushafMode() {
+  return state.mushaf === 'uthmani15' || state.mushaf === 'indopak';
+}
+
 function isPageMode() {
-  return state.mushaf === 'uthmani15';
+  return isMushafMode();
 }
 
 function pageGroups() {
+  if (state.mushaf === 'indopak') {
+    // Groups are the typeset pages; a page's entries are the ayahs
+    // whose first word lands on it (an ayah crossing a page boundary
+    // is entered under its starting page, like the Madani grouping).
+    const set = indopakTypeset();
+    if (!set || !set.pages.length) {
+      return [{ page: 1, entries: state.ayahs.map((ayah, index) => ({ ayah, index })) }];
+    }
+    return set.pages.map((page, pageIndex) => ({
+      page: pageIndex + 1,
+      entries: state.ayahs
+        .map((ayah, index) => ({ ayah, index }))
+        .filter(({ index }) => set.ayahStartPage.get(index) === pageIndex)
+    }));
+  }
   const groups = [];
   let current = null;
   state.ayahs.forEach((ayah, index) => {
@@ -1436,7 +1482,9 @@ function updatePageNav() {
   const groups = pageGroups();
   const index = Math.min(Math.max(0, state.pageIndex), groups.length - 1);
   const group = groups[index];
-  const label = group && Number.isFinite(group.page) ? `Page ${group.page} of 604` : '';
+  const label = state.mushaf === 'indopak'
+    ? (groups.length ? `Page ${index + 1} of ${groups.length}` : '')
+    : (group && Number.isFinite(group.page) ? `Page ${group.page} of 604` : '');
   navs.forEach((nav) => {
     nav.hidden = false;
     const labelEl = nav.querySelector('.page-label');
@@ -1472,6 +1520,7 @@ function showPageContaining(ayahNumber) {
 function setMushaf(id) {
   if (!MUSHAFS.some((mushaf) => mushaf.id === id)) return;
   state.mushaf = id;
+  state.indopakSet = null;
   state.script = id === 'indopak' ? 'indopak' : 'uthmani';
   storageSet(MUSHAF_KEY, id);
   storageSet(SCRIPT_KEY, state.script);
@@ -1481,6 +1530,564 @@ function setMushaf(id) {
     const anchor = saved && saved.surah === state.currentSurah.number ? saved.ayah : state.ayahs[0].numberInSurah;
     showPageContaining(anchor);
     renderAyahs();
+  }
+}
+
+/* ---------------- 15-line mushaf rendering ----------------
+   Both 15-line modes render ONE page into the ayah list: a framed
+   .mushaf-page holding exactly 15 .mushaf-line rows. Inside the lines,
+   each ayah's words form an inline .ayah-run of .word spans (carrying
+   absolute data-word-index values, so Mic following, mistake painting
+   and Hifz all address words exactly as in the card list), closed by
+   an inline ayah-end marker. A tools strip under the page keeps the
+   per-ayah play / mic / bookmark buttons, translations and tafsir
+   blocks sit below the page, and the shared page nav moves between
+   pages. */
+
+// Make sure an ayah's display text + Mic word pairs exist (the card
+// renderer builds them per card; the mushaf layout needs them for
+// every ayah up front).
+function ensureAyahPairs(ayah) {
+  if (!ayah || ayah.micPairs || !state.currentSurah) return;
+  ayah.displayText = ayahDisplayText(state.currentSurah, ayah);
+  ayah.micPairs = micWordPairs(ayah.displayText);
+}
+
+function toArabicDigits(value) {
+  return String(value).replace(/\d/g, (digit) => '٠١٢٣٤٥٦٧٨٩'[Number(digit)]);
+}
+
+// The text each rendered word span shows, aligned 1:1 with the ayah's
+// micPairs: in Indo-Pak mode the API's real Indo-Pak word text when
+// the segmentation lines up; otherwise our own ayah text split (which
+// in Indo-Pak mode renders in the Nastaliq typeface, as before).
+function mushafSpanTexts(ayah) {
+  if (state.mushaf === 'indopak') {
+    const words = wbwWordsFor(ayah);
+    if (words) return words.map((word) => word.indopak || word.text || '');
+  }
+  return (ayah.micPairs || []).map((pair) => pair.raw);
+}
+
+// Per-word { page, line } for an ayah from the API line data, aligned
+// to micPairs indices (proportionally interpolated when the API word
+// count differs from ours). Null when the surah's word payload has not
+// loaded; words without any line data fall back to the ayah's Madani
+// page with line null (the page builder then chunks them into lines).
+function ayahLineLayout(ayah) {
+  if (!state.currentSurah) return null;
+  const verses = state.wbw.cache.get(state.currentSurah.number);
+  if (!verses) return null;
+  const words = verses.get(ayah.numberInSurah);
+  const count = (ayah.micPairs || []).length;
+  if (!words || !words.length || !words.some((word) => Number.isFinite(word.line))) {
+    return (ayah.micPairs || []).map(() => ({ page: ayah.page, line: null }));
+  }
+  const pick = (index) => {
+    if (words.length === count) return words[index];
+    if (count <= 1 || words.length <= 1) return words[0];
+    return words[Math.round((index * (words.length - 1)) / (count - 1))] || words[words.length - 1];
+  };
+  return (ayah.micPairs || []).map((pair, index) => {
+    const word = pick(index) || {};
+    return {
+      page: Number.isFinite(word.page) ? word.page : ayah.page,
+      line: Number.isFinite(word.line) ? word.line : null
+    };
+  });
+}
+
+// The ordered word items of one Madani page: [{ ayahIndex, wordIndex,
+// line }] across every ayah of the surah whose words land on it —
+// including the tail of an ayah that started on the previous page.
+function uthmaniPageItems(pageNumber) {
+  const items = [];
+  state.ayahs.forEach((ayah, ayahIndex) => {
+    const layout = ayahLineLayout(ayah);
+    (ayah.micPairs || []).forEach((pair, wordIndex) => {
+      const cell = layout ? layout[wordIndex] : { page: ayah.page, line: null };
+      if (cell && cell.page === pageNumber) {
+        items.push({ ayahIndex, wordIndex, line: cell.line });
+      }
+    });
+  });
+  // If any word lacks a real line number, lay the whole page out by
+  // order instead: even chunks over at most 15 lines (degradation for
+  // missing API data — production data always carries line numbers).
+  if (items.some((item) => !Number.isFinite(item.line))) {
+    const perLine = Math.max(1, Math.ceil(items.length / 15));
+    items.forEach((item, index) => { item.line = Math.floor(index / perLine) + 1; });
+  }
+  return items;
+}
+
+/* --- Indo-Pak typesetting (our own 15 liners) ---
+   Greedy line breaking over the surah's word sequence: words are
+   measured (canvas measureText in the mushaf typeface where
+   available, a character estimate otherwise) and packed into lines
+   of the page's inner width; lines are then paged 15 at a time. The
+   result is deterministic for a given surah + font size + width, and
+   is recomputed when any of those change (the cache key carries all
+   three, plus whether API word text was available). */
+
+const MUSHAF_FALLBACK_LINE_WIDTH = 940;
+let mushafMeasureCanvas = null;
+
+function measureWordPx(text, fontPx) {
+  try {
+    if (!mushafMeasureCanvas) mushafMeasureCanvas = document.createElement('canvas');
+    const ctx = mushafMeasureCanvas.getContext('2d');
+    if (ctx) {
+      ctx.font = `${fontPx}px "Noto Nastaliq Urdu", serif`;
+      const width = ctx.measureText(text).width;
+      if (width > 0) return width;
+    }
+  } catch (error) {
+    // No canvas (or no 2d context): use the estimate below.
+  }
+  return String(text).length * fontPx * 0.5;
+}
+
+function mushafLineWidthPx() {
+  try {
+    const probe = document.createElement('div');
+    probe.className = 'mushaf-page mushaf-probe';
+    const line = document.createElement('div');
+    line.className = 'mushaf-line';
+    probe.append(line);
+    probe.style.visibility = 'hidden';
+    probe.style.position = 'absolute';
+    elements.ayahList.append(probe);
+    const width = line.clientWidth || 0;
+    probe.remove();
+    if (width > 40) return width;
+  } catch (error) {
+    // No layout available (e.g. jsdom): fall through to the default.
+  }
+  return MUSHAF_FALLBACK_LINE_WIDTH;
+}
+
+function indopakTypeset() {
+  if (!state.currentSurah || !state.ayahs.length) return null;
+  state.ayahs.forEach((ayah) => ensureAyahPairs(ayah));
+  const fontPx = 2.21 * state.fontScale * 16;
+  const lineWidth = mushafLineWidthPx();
+  const key = `${state.currentSurah.number}|${state.fontScale}|${lineWidth}|${state.wbw.cache.has(state.currentSurah.number) ? 'api' : 'raw'}`;
+  if (state.indopakSet && state.indopakSet.key === key) return state.indopakSet;
+
+  const spaceWidth = measureWordPx(' ', fontPx);
+  const lines = [];
+  let line = [];
+  let used = 0;
+  const pushLine = () => { lines.push(line); line = []; used = 0; };
+  const addItem = (item, width) => {
+    if (line.length && used + spaceWidth + width > lineWidth) pushLine();
+    used += (line.length ? spaceWidth : 0) + width;
+    line.push(item);
+  };
+
+  state.ayahs.forEach((ayah, ayahIndex) => {
+    const texts = mushafSpanTexts(ayah);
+    texts.forEach((text, wordIndex) => {
+      addItem({ ayahIndex, wordIndex, marker: false }, measureWordPx(text, fontPx));
+    });
+    const markerText = `﴿${toArabicDigits(ayah.numberInSurah)}﴾`;
+    addItem({ ayahIndex, wordIndex: -1, marker: true }, measureWordPx(markerText, fontPx));
+  });
+  if (line.length) pushLine();
+
+  const pages = [];
+  for (let i = 0; i < lines.length; i += 15) {
+    pages.push({ lines: lines.slice(i, i + 15) });
+  }
+  if (!pages.length) pages.push({ lines: [] });
+  const ayahStartPage = new Map();
+  pages.forEach((page, pageIndex) => {
+    page.lines.forEach((pageLine) => {
+      pageLine.forEach((item) => {
+        if (!ayahStartPage.has(item.ayahIndex)) ayahStartPage.set(item.ayahIndex, pageIndex);
+      });
+    });
+  });
+  state.indopakSet = { key, pages, ayahStartPage };
+  return state.indopakSet;
+}
+
+// All rendered .word spans belonging to an ayah, in word order — the
+// card in list modes, or every .ayah-run segment in mushaf modes.
+function ayahWordSpans(ayahNumber) {
+  const runs = document.querySelectorAll(`.ayah-run[data-ayah="${ayahNumber}"]`);
+  if (runs.length) {
+    const spans = [];
+    runs.forEach((run) => { spans.push(...run.querySelectorAll('.word')); });
+    return spans;
+  }
+  const card = document.getElementById(`ayah-${ayahNumber}`);
+  return card ? Array.from(card.querySelectorAll('.word')) : [];
+}
+
+// { ayahIndex, wordIndex } for a rendered word span, whichever mode
+// rendered it (mushaf spans carry both in data attributes; card spans
+// resolve through their card).
+function wordSpanInfo(span) {
+  if (!span) return null;
+  if (span.dataset.ayahIndex != null && span.dataset.wordIndex != null) {
+    return { ayahIndex: Number(span.dataset.ayahIndex), wordIndex: Number(span.dataset.wordIndex) };
+  }
+  const card = span.closest('.ayah-card');
+  if (!card) return null;
+  const ayahIndex = state.ayahs.findIndex((ayah) => ayah.numberInSurah === Number(card.dataset.ayah));
+  const wordIndex = Array.from(card.querySelectorAll('.word')).indexOf(span);
+  return ayahIndex >= 0 && wordIndex >= 0 ? { ayahIndex, wordIndex } : null;
+}
+
+function renderMushafAyahs() {
+  const surah = state.currentSurah;
+  elements.bismillah.hidden = true;
+  elements.bismillah.textContent = '';
+  elements.ayahList.classList.toggle('hide-translation', !state.translationVisible);
+  elements.ayahList.replaceChildren();
+  state.ayahs.forEach((ayah) => ensureAyahPairs(ayah));
+
+  if (!wordDataReady(surah.number)) {
+    const loading = document.createElement('div');
+    loading.className = 'mushaf-page mushaf-loading';
+    const note = document.createElement('p');
+    note.className = 'mushaf-loading-note';
+    note.textContent = 'Loading the mushaf pages…';
+    loading.append(note);
+    elements.ayahList.append(loading);
+    ensureWordData();
+    afterRender();
+    return;
+  }
+
+  const groups = pageGroups();
+  const groupIndex = Math.min(Math.max(0, state.pageIndex), groups.length - 1);
+  const group = groups[groupIndex];
+
+  // The page's lines as item lists, exactly 15 entries.
+  let lineItems;
+  let pageLabel;
+  let juzNumber = null;
+  if (state.mushaf === 'indopak') {
+    const set = indopakTypeset();
+    const setPage = set ? set.pages[groupIndex] : null;
+    lineItems = setPage ? setPage.lines.slice() : [];
+    pageLabel = `Page ${groupIndex + 1} of ${groups.length}`;
+  } else {
+    const items = uthmaniPageItems(group ? group.page : null);
+    lineItems = Array.from({ length: 15 }, () => []);
+    items.forEach((item) => {
+      const lineIndex = Math.min(15, Math.max(1, item.line || 1)) - 1;
+      lineItems[lineIndex].push(item);
+      // The ayah-end ornament follows the ayah's final word inline,
+      // on the same line, like the printed mushaf.
+      const itemAyah = state.ayahs[item.ayahIndex];
+      if (itemAyah && item.wordIndex === (itemAyah.micPairs || []).length - 1) {
+        lineItems[lineIndex].push({ ayahIndex: item.ayahIndex, wordIndex: -1, marker: true });
+      }
+    });
+    pageLabel = group && Number.isFinite(group.page) ? `Page ${group.page} of 604` : '';
+    const juzMap = state.mushafData.juz.get(surah.number);
+    const firstItem = items[0];
+    if (juzMap && firstItem) {
+      juzNumber = juzMap.get(state.ayahs[firstItem.ayahIndex].numberInSurah) || null;
+    }
+  }
+  while (lineItems.length < 15) lineItems.push([]);
+
+  const page = document.createElement('div');
+  page.className = 'mushaf-page';
+  if (group && Number.isFinite(group.page)) page.dataset.page = String(group.page);
+
+  const head = document.createElement('div');
+  head.className = 'mushaf-page-head';
+  const headLabel = document.createElement('span');
+  headLabel.className = 'mushaf-page-label';
+  headLabel.textContent = pageLabel;
+  head.append(headLabel);
+  if (juzNumber) {
+    const juz = document.createElement('span');
+    juz.className = 'mushaf-juz-label';
+    juz.textContent = `Juz ${juzNumber}`;
+    head.append(juz);
+  }
+  const headSurah = document.createElement('span');
+  headSurah.className = 'mushaf-surah-label';
+  headSurah.textContent = surah.englishName;
+  head.append(headSurah);
+  page.append(head);
+
+  // Ayahs (by index) with at least one word on this page, in order.
+  const ayahsOnPage = [];
+  lineItems.forEach((items) => {
+    items.forEach((item) => {
+      if (!ayahsOnPage.includes(item.ayahIndex)) ayahsOnPage.push(item.ayahIndex);
+    });
+  });
+
+  // Surah header band + Bismillah, like the printed mushaf, on the
+  // page where the surah begins.
+  if (ayahsOnPage.includes(0)) {
+    const band = document.createElement('div');
+    band.className = 'mushaf-surah-head';
+    band.lang = 'ar';
+    band.dir = 'rtl';
+    band.textContent = surah.name;
+    page.append(band);
+    if (surah.number !== 1 && surah.number !== 9) {
+      const bismillahLine = document.createElement('div');
+      bismillahLine.className = 'mushaf-bismillah';
+      bismillahLine.lang = 'ar';
+      bismillahLine.dir = 'rtl';
+      bismillahLine.textContent = BISMILLAH;
+      page.append(bismillahLine);
+    }
+  }
+
+  const linesBox = document.createElement('div');
+  linesBox.className = 'mushaf-lines arabic-text';
+  linesBox.lang = 'ar';
+  linesBox.dir = 'rtl';
+
+  const spansByAyah = new Map();
+  const textsByAyah = new Map();
+  ayahsOnPage.forEach((ayahIndex) => {
+    spansByAyah.set(ayahIndex, []);
+    textsByAyah.set(ayahIndex, mushafSpanTexts(state.ayahs[ayahIndex]));
+  });
+
+  lineItems.forEach((items, lineIndex) => {
+    const lineEl = document.createElement('div');
+    lineEl.className = 'mushaf-line';
+    lineEl.dataset.line = String(lineIndex + 1);
+    if (!items.length) lineEl.classList.add('mushaf-line-empty');
+    let run = null;
+    let runAyah = -1;
+    const closeRun = () => { run = null; runAyah = -1; };
+    items.forEach((item) => {
+      if (item.ayahIndex !== runAyah) {
+        closeRun();
+        const ayah = state.ayahs[item.ayahIndex];
+        run = document.createElement('span');
+        run.className = 'ayah-run';
+        run.dataset.ayah = String(ayah.numberInSurah);
+        if (!document.getElementById(`ayah-${ayah.numberInSurah}`) && !lineEl.querySelector(`[id="ayah-${ayah.numberInSurah}"]`) && !linesBox.querySelector(`[id="ayah-${ayah.numberInSurah}"]`)) {
+          run.id = `ayah-${ayah.numberInSurah}`;
+        }
+        runAyah = item.ayahIndex;
+        lineEl.append(run);
+      }
+      if (item.marker) {
+        const marker = document.createElement('span');
+        marker.className = 'ayah-end-marker';
+        marker.textContent = `﴿${toArabicDigits(state.ayahs[item.ayahIndex].numberInSurah)}﴾`;
+        marker.setAttribute('aria-label', `End of ayah ${state.ayahs[item.ayahIndex].numberInSurah}`);
+        run.append(marker);
+        return;
+      }
+      const span = document.createElement('span');
+      span.className = 'word';
+      span.dataset.wordIndex = String(item.wordIndex);
+      span.dataset.ayahIndex = String(item.ayahIndex);
+      span.textContent = textsByAyah.get(item.ayahIndex)[item.wordIndex] || '';
+      run.append(span, document.createTextNode(' '));
+      spansByAyah.get(item.ayahIndex).push(span);
+    });
+    closeRun();
+    linesBox.append(lineEl);
+  });
+  page.append(linesBox);
+
+  // Per-ayah tools (play / start-mic-here / bookmark) for the ayahs
+  // on this page — the same buttons, classes and handlers as the
+  // card list, so playback UI and bookmark state stay shared.
+  const tools = document.createElement('div');
+  tools.className = 'mushaf-tools';
+  ayahsOnPage.forEach((ayahIndex) => {
+    const ayah = state.ayahs[ayahIndex];
+    const groupEl = document.createElement('span');
+    groupEl.className = 'mushaf-ayah-tools';
+
+    const label = document.createElement('span');
+    label.className = 'mushaf-ayah-label';
+    label.textContent = `Ayah ${ayah.numberInSurah}`;
+    groupEl.append(label);
+
+    const playButton = document.createElement('button');
+    playButton.type = 'button';
+    playButton.className = 'ayah-action ayah-play-button';
+    playButton.dataset.index = String(ayahIndex);
+    playButton.textContent = '▶';
+    if (isSurahFileMode()) {
+      playButton.disabled = true;
+      playButton.title = 'Full-surah reciter';
+      playButton.setAttribute('aria-label', `Ayah ${ayah.numberInSurah} — full-surah reciter, use Play all to hear the whole surah`);
+    } else {
+      playButton.setAttribute('aria-label', `Play ayah ${ayah.numberInSurah}`);
+      playButton.disabled = !ayah.audio;
+    }
+    playButton.addEventListener('click', () => toggleAyahPlayback(ayahIndex));
+
+    const micButton = document.createElement('button');
+    micButton.type = 'button';
+    micButton.className = 'ayah-action ayah-mic-button';
+    micButton.dataset.ayah = String(ayah.numberInSurah);
+    micButton.textContent = '🎤';
+    micButton.title = 'Start Mic mode here';
+    micButton.setAttribute('aria-label', `Start Mic mode at ayah ${ayah.numberInSurah}`);
+    micButton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      handleAyahMicButton(ayahIndex);
+    });
+
+    const bookmarkButton = document.createElement('button');
+    bookmarkButton.type = 'button';
+    bookmarkButton.className = 'ayah-action ayah-bookmark-button';
+    bookmarkButton.dataset.ayah = String(ayah.numberInSurah);
+    bookmarkButton.textContent = '☆';
+    bookmarkButton.setAttribute('aria-label', `Bookmark ayah ${ayah.numberInSurah}`);
+    bookmarkButton.setAttribute('aria-pressed', 'false');
+    bookmarkButton.addEventListener('click', () => toggleBookmark(ayah.numberInSurah));
+
+    groupEl.append(playButton, micButton, bookmarkButton);
+    tools.append(groupEl);
+  });
+  page.append(tools);
+
+  // Translations for the ayahs on this page, under the page (the
+  // printed mushaf has none; ours stay available and still obey the
+  // translation visibility toggle via .translation-text).
+  const translated = ayahsOnPage.filter((ayahIndex) => state.ayahs[ayahIndex].translation);
+  if (translated.length) {
+    const translations = document.createElement('div');
+    translations.className = 'mushaf-translations';
+    const edition = currentTranslation();
+    translated.forEach((ayahIndex) => {
+      const ayah = state.ayahs[ayahIndex];
+      const p = document.createElement('p');
+      p.className = 'translation-text';
+      if (edition.rtl) {
+        p.classList.add('translation-rtl');
+        p.setAttribute('dir', 'rtl');
+      } else {
+        p.setAttribute('dir', 'ltr');
+      }
+      p.setAttribute('lang', edition.lang);
+      p.textContent = `${ayah.numberInSurah}. ${ayah.translation}`;
+      translations.append(p);
+    });
+    page.append(translations);
+  }
+
+  if (state.tafsirOn) {
+    ayahsOnPage.forEach((ayahIndex) => {
+      const ayah = state.ayahs[ayahIndex];
+      const block = document.createElement('div');
+      block.className = 'tafsir-block';
+      block.dataset.tafsirFor = String(ayah.numberInSurah);
+      block.hidden = true;
+      const heading = document.createElement('p');
+      heading.className = 'tafsir-heading';
+      heading.textContent = `Tafsir · Ayah ${ayah.numberInSurah} — ${currentTafsir().short}`;
+      const body = document.createElement('div');
+      body.className = 'tafsir-body';
+      block.append(heading, body);
+      page.append(block);
+    });
+  }
+
+  page.addEventListener('click', (event) => handleMushafPageClick(event, page));
+  elements.ayahList.append(page);
+
+  // Session paint that the card renderer applies per card: recorded
+  // Mic mistakes and Hifz hiding.
+  ayahsOnPage.forEach((ayahIndex) => {
+    const spans = spansByAyah.get(ayahIndex) || [];
+    const byIndex = [];
+    spans.forEach((span) => { byIndex[Number(span.dataset.wordIndex)] = span; });
+    applyMistakeClasses(byIndex, ayahIndex);
+    if (state.hifz.on) {
+      page.querySelectorAll(`.ayah-run[data-ayah="${state.ayahs[ayahIndex].numberInSurah}"]`)
+        .forEach((run) => applyHifzToCard(run, ayahIndex));
+    }
+  });
+
+  afterRender();
+}
+
+// Word / ayah clicks inside a mushaf page — the same priority order
+// as the card list: Hifz reveal, Mic follow jump, word tip.
+function handleMushafPageClick(event, page) {
+  if (event.target.closest('button')) return;
+  const wordSpan = event.target.closest('.word');
+  const info = wordSpan && page.contains(wordSpan) ? wordSpanInfo(wordSpan) : null;
+  let ayahIndex = info ? info.ayahIndex : -1;
+  if (ayahIndex < 0) {
+    const run = event.target.closest('.ayah-run');
+    if (run) ayahIndex = state.ayahs.findIndex((ayah) => ayah.numberInSurah === Number(run.dataset.ayah));
+  }
+  if (ayahIndex < 0) return;
+  if (state.hifz.on && info && !isHifzWordRevealed(ayahIndex, info.wordIndex)) {
+    markHifzWordRevealed(ayahIndex, info.wordIndex);
+    paintHifzSpan(wordSpan, ayahIndex, info.wordIndex);
+    return;
+  }
+  if (state.mic.on) {
+    if (info) jumpMicToAyah(ayahIndex, info.wordIndex);
+    else jumpMicToAyah(ayahIndex);
+    return;
+  }
+  if (wordTipEnabled() && info) {
+    showWordTip(wordSpan, ayahIndex, info.wordIndex);
+  }
+}
+
+/* ---------------- Word hover tip (Quran.com style) ----------------
+   Hovering (or tapping) a word lifts it slightly and floats a small
+   label directly above it with the word's English gloss and
+   transliteration — an inline tag, not a panel. Active whenever
+   word-by-word is on, and by default in the 15-line mushaf modes.
+   One label at a time; it is absolutely positioned so the line
+   layout never shifts, and flips below the word when there is no
+   room above. */
+
+let wordTipSpan = null;
+
+function wordTipEnabled() {
+  return state.wbw.on || isMushafMode();
+}
+
+function showWordTip(span, ayahIndex, wordIndex) {
+  const ayah = state.ayahs[ayahIndex];
+  const words = wbwWordsFor(ayah);
+  if (!words || !words[wordIndex] || !span || !elements.wordTip) return;
+  const entry = words[wordIndex];
+  if (!entry.gloss && !entry.translit) return;
+  hideWordTip();
+  elements.wordTipGloss.textContent = entry.gloss || '';
+  elements.wordTipTranslit.textContent = entry.translit || '';
+  elements.wordTip.hidden = false;
+  wordTipSpan = span;
+  span.classList.add('word-lifted');
+  const rect = span.getBoundingClientRect();
+  const tip = elements.wordTip;
+  const tipHeight = tip.offsetHeight || 64;
+  const tipWidth = tip.offsetWidth || 180;
+  let left = rect.left + rect.width / 2 - tipWidth / 2;
+  left = Math.min(Math.max(8, left), Math.max(8, window.innerWidth - tipWidth - 8));
+  let top = rect.top - tipHeight - 10;
+  if (top < 8) top = rect.bottom + 10;
+  tip.style.left = `${left}px`;
+  tip.style.top = `${top}px`;
+}
+
+function hideWordTip() {
+  if (elements.wordTip) elements.wordTip.hidden = true;
+  if (wordTipSpan) {
+    wordTipSpan.classList.remove('word-lifted');
+    wordTipSpan = null;
   }
 }
 
@@ -1547,13 +2154,17 @@ function paintHifzSpan(span, ayahIndex, wordIndex) {
 }
 
 function applyHifzToCard(card, ayahIndex) {
-  card.querySelectorAll('.word').forEach((span, wordIndex) => {
+  card.querySelectorAll('.word').forEach((span, position) => {
+    // Absolute word index from the span itself (mushaf runs can hold
+    // a mid-ayah slice); DOM position is the fallback.
+    const parsed = Number(span.dataset.wordIndex);
+    const wordIndex = Number.isInteger(parsed) && span.dataset.wordIndex != null ? parsed : position;
     paintHifzSpan(span, ayahIndex, wordIndex);
   });
 }
 
 function applyHifzStyling() {
-  document.querySelectorAll('.ayah-card').forEach((card) => {
+  document.querySelectorAll('.ayah-card, .ayah-run').forEach((card) => {
     const ayahNumber = Number(card.dataset.ayah);
     const ayahIndex = state.ayahs.findIndex((ayah) => ayah.numberInSurah === ayahNumber);
     if (ayahIndex >= 0) applyHifzToCard(card, ayahIndex);
@@ -1564,9 +2175,8 @@ function revealHifzWord(ayahIndex, wordIndex) {
   markHifzWordRevealed(ayahIndex, wordIndex);
   const ayah = state.ayahs[ayahIndex];
   if (!ayah) return;
-  const card = document.getElementById(`ayah-${ayah.numberInSurah}`);
-  if (!card) return;
-  const span = card.querySelectorAll('.word')[wordIndex];
+  const span = ayahWordSpans(ayah.numberInSurah)
+    .find((candidate) => Number(candidate.dataset.wordIndex) === wordIndex);
   if (span) paintHifzSpan(span, ayahIndex, wordIndex);
 }
 
@@ -1574,6 +2184,11 @@ function revealHifzAyah(ayahIndex) {
   const ayah = state.ayahs[ayahIndex];
   if (!ayah || !ayah.micPairs) return;
   ayah.micPairs.forEach((pair, wordIndex) => markHifzWordRevealed(ayahIndex, wordIndex));
+  const runs = document.querySelectorAll(`.ayah-run[data-ayah="${ayah.numberInSurah}"]`);
+  if (runs.length) {
+    runs.forEach((run) => applyHifzToCard(run, ayahIndex));
+    return;
+  }
   const card = document.getElementById(`ayah-${ayah.numberInSurah}`);
   if (card) applyHifzToCard(card, ayahIndex);
 }
@@ -1622,6 +2237,10 @@ function handleHifzLevelChange() {
    translation.text and transliteration.text; 'end' entries are the
    ayah-end markers and are filtered out). Fetched per surah (paged at
    50 verses), cached in memory for the session.
+   The same payload also carries the mushaf data the 15-line modes
+   need — verified live (see SOURCES.md): every word has `line_number`
+   (1..15) and `page_number` (1..604) of the printed Madani mushaf,
+   a `text_indopak` form, and every verse has `juz_number`.
    Segmentation note: the API's word split usually matches our text
    split word-for-word; where the counts for an ayah differ, glosses
    are NOT guessed — the ayah gets a small "word-by-word unavailable"
@@ -1629,11 +2248,12 @@ function handleHifzLevelChange() {
 
 async function fetchWbwSurah(surahNumber) {
   const verses = new Map();
+  const juzByVerse = new Map();
   let page = 1;
   let totalPages = 1;
   do {
     const url = `${QURAN_API_BASE}/verses/by_chapter/${surahNumber}?words=true`
-      + `&word_fields=text_uthmani,translation,transliteration&per_page=50&page=${page}`;
+      + `&word_fields=text_uthmani,text_indopak,translation,transliteration,line_number,page_number&per_page=50&page=${page}`;
     const response = await fetch(url);
     if (!response.ok) throw new Error(`Request failed with ${response.status}`);
     const payload = await response.json();
@@ -1642,21 +2262,54 @@ async function fetchWbwSurah(surahNumber) {
         .filter((word) => word.char_type_name === 'word')
         .map((word) => ({
           text: word.text_uthmani || word.text || '',
+          indopak: word.text_indopak || '',
           gloss: (word.translation && word.translation.text) || '',
-          translit: (word.transliteration && word.transliteration.text) || ''
+          translit: (word.transliteration && word.transliteration.text) || '',
+          line: Number.isFinite(word.line_number) ? word.line_number : null,
+          page: Number.isFinite(word.page_number) ? word.page_number : null
         }));
       verses.set(verse.verse_number, words);
+      if (Number.isFinite(verse.juz_number)) juzByVerse.set(verse.verse_number, verse.juz_number);
     });
     totalPages = (payload.pagination && payload.pagination.total_pages) || 1;
     page += 1;
   } while (page <= totalPages);
+  state.mushafData.juz.set(surahNumber, juzByVerse);
   return verses;
+}
+
+// Load the Quran.com word payload for the open surah because a 15-line
+// mushaf mode needs it (line data / Indo-Pak word text), whether or
+// not word-by-word is on. Shares the word-by-word cache; on success
+// or failure the mushaf page re-renders (failure degrades the layout,
+// it never blocks reading).
+async function ensureWordData() {
+  if (!state.currentSurah || !isMushafMode()) return;
+  const surahNumber = state.currentSurah.number;
+  if (state.wbw.cache.has(surahNumber) || state.mushafData.loading || state.wbw.loading) return;
+  if (state.mushafData.failed.has(surahNumber)) return;
+  state.mushafData.loading = true;
+  try {
+    const verses = await fetchWbwSurah(surahNumber);
+    state.wbw.cache.set(surahNumber, verses);
+  } catch (error) {
+    state.mushafData.failed.add(surahNumber);
+  } finally {
+    state.mushafData.loading = false;
+    if (state.currentSurah && state.currentSurah.number === surahNumber && isMushafMode()) {
+      renderAyahs();
+    }
+  }
+}
+
+function wordDataReady(surahNumber) {
+  return state.wbw.cache.has(surahNumber) || state.mushafData.failed.has(surahNumber);
 }
 
 async function ensureWbwData() {
   if (!state.wbw.on || !state.currentSurah) return;
   const surahNumber = state.currentSurah.number;
-  if (state.wbw.cache.has(surahNumber) || state.wbw.loading) return;
+  if (state.wbw.cache.has(surahNumber) || state.wbw.loading || state.mushafData.loading) return;
   state.wbw.loading = true;
   elements.wbwStatus.textContent = 'Loading word-by-word…';
   try {
@@ -1710,31 +2363,11 @@ function attachWbwGlosses(article, ayah, ayahIndex) {
   });
 }
 
-function showWbwPopup(span, ayahIndex, wordIndex) {
-  const ayah = state.ayahs[ayahIndex];
-  const words = wbwWordsFor(ayah);
-  if (!words || !words[wordIndex] || !span) return;
-  const entry = words[wordIndex];
-  elements.wbwPopupWord.textContent = entry.text || ayah.micPairs[wordIndex].raw;
-  elements.wbwPopupTranslit.textContent = entry.translit || '';
-  elements.wbwPopupGloss.textContent = entry.gloss || '';
-  elements.wbwPopup.hidden = false;
-  const rect = span.getBoundingClientRect();
-  const popup = elements.wbwPopup;
-  const width = Math.min(280, window.innerWidth - 24);
-  let left = rect.left + rect.width / 2 - width / 2;
-  left = Math.min(Math.max(12, left), Math.max(12, window.innerWidth - width - 12));
-  popup.style.width = `${width}px`;
-  popup.style.left = `${left}px`;
-  const below = rect.bottom + 10;
-  const popupHeight = popup.offsetHeight || 130;
-  popup.style.top = `${below + popupHeight > window.innerHeight - 8
-    ? Math.max(8, rect.top - popupHeight - 10)
-    : below}px`;
-}
-
+// The old word-by-word popup is retired in favor of the floating
+// hover tip (see showWordTip); this name is kept for existing callers
+// that simply need "any word overlay closed".
 function hideWbwPopup() {
-  if (elements.wbwPopup) elements.wbwPopup.hidden = true;
+  hideWordTip();
 }
 
 function setWbwOn(on) {
@@ -1808,6 +2441,13 @@ function toggleRecitationPanel() {
 function setPlayingCard() {
   document.querySelectorAll('.ayah-card').forEach((card, index) => {
     card.classList.toggle('playing', index === state.playingIndex);
+  });
+  // Mushaf modes have no cards: highlight the playing ayah's runs.
+  const playingAyah = state.playingIndex >= 0 && state.ayahs[state.playingIndex]
+    ? state.ayahs[state.playingIndex].numberInSurah
+    : null;
+  document.querySelectorAll('.ayah-run').forEach((run) => {
+    run.classList.toggle('playing', playingAyah !== null && Number(run.dataset.ayah) === playingAyah);
   });
 }
 
@@ -2485,7 +3125,7 @@ function currentMicAyah() {
 
 function markMicActiveCard(scroll = true) {
   const ayah = currentMicAyah();
-  document.querySelectorAll('.ayah-card').forEach((card) => {
+  document.querySelectorAll('.ayah-card, .ayah-run').forEach((card) => {
     card.classList.toggle('mic-active', Boolean(ayah) && Number(card.dataset.ayah) === ayah.numberInSurah);
   });
   if (scroll && ayah) scrollToAyah(ayah.numberInSurah, 'smooth');
@@ -2513,10 +3153,13 @@ function setMicAyah(index, completedAyahNumber = null) {
 function highlightMicWords() {
   const ayah = currentMicAyah();
   if (!ayah) return;
-  const card = document.getElementById(`ayah-${ayah.numberInSurah}`);
-  if (!card) return;
   const matched = state.mic.matchedSet;
-  card.querySelectorAll('.word').forEach((span, i) => {
+  ayahWordSpans(ayah.numberInSurah).forEach((span, position) => {
+    // Spans carry their absolute word index (a mushaf ayah can be
+    // split across lines/pages, so position in the DOM is not the
+    // word index); fall back to DOM position when it is absent.
+    const parsed = Number(span.dataset.wordIndex);
+    const i = Number.isInteger(parsed) && span.dataset.wordIndex != null ? parsed : position;
     // With alignment, matched words are a SET: a skipped word inside
     // the covered range is not matched (it gets the missed styling
     // instead). Before any analysis exists (e.g. right after a word
@@ -2701,9 +3344,14 @@ function updateHeardLine() {
 // advances and coexist with the gold .word-matched highlight.
 function applyMistakeClasses(spans, ayahIndex) {
   if (!spans || !spans.length) return;
+  const list = Array.from(spans);
   state.mic.mistakes.forEach((mistake) => {
     if (mistake.ayahIndex !== ayahIndex) return;
-    const span = spans[mistake.expectedIndex];
+    // Address words by their absolute index (mushaf spans of an ayah
+    // can start mid-ayah on a page); positional lookup is the fallback
+    // for a plain ordered span list.
+    const span = list.find((candidate) => Number(candidate.dataset.wordIndex) === mistake.expectedIndex)
+      || list[mistake.expectedIndex];
     if (span) span.classList.add(mistake.type === 'missed' ? 'word-missed' : 'word-wrong');
   });
 }
@@ -2711,9 +3359,7 @@ function applyMistakeClasses(spans, ayahIndex) {
 function applyMistakeStyling(ayahIndex) {
   const ayah = state.ayahs[ayahIndex];
   if (!ayah) return;
-  const card = document.getElementById(`ayah-${ayah.numberInSurah}`);
-  if (!card) return;
-  applyMistakeClasses(card.querySelectorAll('.word'), ayahIndex);
+  applyMistakeClasses(ayahWordSpans(ayah.numberInSurah), ayahIndex);
 }
 
 // The mistakes panel: a session total plus a short detail line for the
@@ -2867,13 +3513,14 @@ function processMicTranscript() {
   // Hifz combo: words the reciter has matched are revealed; missed
   // words stay hidden until tapped.
   if (state.hifz.on) {
-    const card = document.getElementById(`ayah-${ayah.numberInSurah}`);
-    const spans = card ? card.querySelectorAll('.word') : [];
+    const spans = ayahWordSpans(ayah.numberInSurah);
     committed.matched.forEach((index) => {
       const absolute = offset + index;
       if (!isHifzWordRevealed(state.mic.ayahIndex, absolute)) {
         markHifzWordRevealed(state.mic.ayahIndex, absolute);
-        if (spans[absolute]) paintHifzSpan(spans[absolute], state.mic.ayahIndex, absolute);
+        const span = spans.find((candidate) => Number(candidate.dataset.wordIndex) === absolute)
+          || spans[absolute];
+        if (span) paintHifzSpan(span, state.mic.ayahIndex, absolute);
       }
     });
   }
@@ -2897,6 +3544,8 @@ function completeMicAyah() {
   if (!ayah || !state.currentSurah) return;
   const card = document.getElementById(`ayah-${ayah.numberInSurah}`);
   if (card) card.classList.add('mic-complete');
+  document.querySelectorAll(`.ayah-run[data-ayah="${ayah.numberInSurah}"]`)
+    .forEach((run) => run.classList.add('mic-complete'));
   saveLastRead(state.currentSurah.number, ayah.numberInSurah);
 
   if (state.mic.ayahIndex >= state.ayahs.length - 1) {
@@ -4608,10 +5257,13 @@ function installEventListeners() {
   elements.fontDecrease.addEventListener('click', () => {
     state.fontScale = Math.round((state.fontScale - 0.1) * 10) / 10;
     applyFontScale();
+    // The Indo-Pak typesetting is computed from the font size.
+    if (state.mushaf === 'indopak' && state.currentSurah && state.ayahs.length) renderAyahs();
   });
   elements.fontIncrease.addEventListener('click', () => {
     state.fontScale = Math.round((state.fontScale + 0.1) * 10) / 10;
     applyFontScale();
+    if (state.mushaf === 'indopak' && state.currentSurah && state.ayahs.length) renderAyahs();
   });
   elements.translationToggle.addEventListener('change', () => setTranslationVisible(elements.translationToggle.checked));
   elements.playAllButton.addEventListener('click', togglePlayAll);
@@ -4652,12 +5304,27 @@ function installEventListeners() {
   });
   elements.dailyAyahShare.addEventListener('click', shareDailyAyahImage);
   document.addEventListener('click', (event) => {
-    if (!elements.wbwPopup.hidden
+    if (elements.wordTip && !elements.wordTip.hidden
       && event.target instanceof Element
-      && !event.target.closest('#wbwPopup')
+      && !event.target.closest('#wordTip')
       && !event.target.closest('.word')) {
       hideWbwPopup();
     }
+  });
+  // Word hover tip: delegated over the whole ayah list (card list
+  // and mushaf pages alike). Moving onto a word floats its tip;
+  // leaving the word hides it.
+  elements.ayahList.addEventListener('mouseover', (event) => {
+    if (!wordTipEnabled()) return;
+    const span = event.target instanceof Element ? event.target.closest('.word') : null;
+    if (!span || !elements.ayahList.contains(span) || span === wordTipSpan) return;
+    const info = wordSpanInfo(span);
+    if (info) showWordTip(span, info.ayahIndex, info.wordIndex);
+  });
+  elements.ayahList.addEventListener('mouseout', (event) => {
+    if (!wordTipSpan) return;
+    const span = event.target instanceof Element ? event.target.closest('.word') : null;
+    if (span && span === wordTipSpan && !span.contains(event.relatedTarget)) hideWordTip();
   });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') hideWbwPopup();
@@ -4921,6 +5588,17 @@ function init() {
   updatePlaybackUi();
   loadSurahs();
   loadPrayerTimes();
+  // The Indo-Pak typesetting measures words in the Nastaliq typeface;
+  // once the real webfont arrives, re-typeset so the breaks use true
+  // widths instead of the fallback font's.
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      state.indopakSet = null;
+      if (state.mushaf === 'indopak' && state.currentSurah && state.ayahs.length) {
+        renderAyahs();
+      }
+    }).catch(() => {});
+  }
 }
 
 init();
