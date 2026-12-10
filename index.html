@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Manrope:wght@400;500;600;700;800&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026.12.10.1">
+  <link rel="stylesheet" href="styles.css?v=2026.12.10.2">
 </head>
 <body>
   <header class="site-header">
@@ -169,6 +169,16 @@
           <button id="goToAyahButton" class="button button-quiet" type="submit">Go</button>
           <span id="goToAyahHint" class="go-to-ayah-hint" role="status" aria-live="polite"></span>
         </form>
+        <div class="control-group">
+          <label class="control-label" for="juzSelect">Juz</label>
+          <select id="juzSelect" class="select-control" aria-label="Go to juz"></select>
+        </div>
+        <form id="pageJumpForm" class="go-to-ayah" novalidate hidden>
+          <label class="sr-only" for="pageJumpInput">Go to mushaf page</label>
+          <input id="pageJumpInput" class="go-to-ayah-input" type="number" min="1" max="604" step="1" inputmode="numeric" placeholder="Page #" autocomplete="off">
+          <button class="button button-quiet" type="submit">Go to page</button>
+          <span id="pageJumpHint" class="go-to-ayah-hint" role="status" aria-live="polite"></span>
+        </form>
         <div class="surah-stepper" aria-label="Change surah">
           <button id="prevSurahTop" class="button button-quiet" type="button">← Previous</button>
           <button id="nextSurahTop" class="button button-quiet" type="button">Next →</button>
@@ -181,6 +191,11 @@
         <h2 id="readerEnglishName"></h2>
         <p id="readerTranslationName" class="reader-translation-name"></p>
         <p id="surahInfo" class="surah-info"></p>
+        <p id="listenEstimate" class="surah-info listen-estimate"></p>
+        <div class="reading-progress" aria-label="Reading progress">
+          <div class="reading-progress-track"><div id="readingProgressFill" class="reading-progress-fill"></div></div>
+          <span id="readingProgressLabel" class="reading-progress-label"></span>
+        </div>
       </header>
 
       <div class="reader-controls" aria-label="Reader controls">
@@ -204,6 +219,7 @@
           <label class="control-label" for="translationSelect">Translation</label>
           <select id="translationSelect" class="select-control"></select>
         </div>
+        <button id="themeToggle" class="button button-quiet" type="button" aria-pressed="false">📜 Paper</button>
         <button id="editRecitationButton" class="button button-quiet" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="recitationPanel">✎ Edit recitation</button>
       </div>
 
@@ -244,9 +260,32 @@
               <option value="1">1x</option>
               <option value="1.25">1.25x</option>
               <option value="1.5">1.5x</option>
+              <option value="1.75">1.75x</option>
               <option value="2">2x</option>
               <option value="2.5">2.5x</option>
+              <option value="3">3x</option>
+              <option value="3.5">3.5x</option>
+              <option value="4">4x</option>
             </select>
+          </div>
+          <div class="control-group">
+            <label class="toggle-control" for="loopToggle">
+              <input id="loopToggle" type="checkbox">
+              <span>🔁 Loop surah</span>
+            </label>
+          </div>
+          <div class="control-group">
+            <label class="control-label" for="sleepSelect">Sleep timer</label>
+            <select id="sleepSelect" class="select-control">
+              <option value="off">Off</option>
+              <option value="5">5 minutes</option>
+              <option value="10">10 minutes</option>
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="60">60 minutes</option>
+              <option value="surah">End of surah</option>
+            </select>
+            <span id="sleepStatus" class="audio-status" role="status" aria-live="polite"></span>
           </div>
           <div class="control-group echo-controls">
             <label class="toggle-control" for="echoToggle">
@@ -368,7 +407,7 @@
         </button>
         <button class="mushaf-option" type="button" data-mushaf="indopak">
           <span class="mushaf-option-title">Indo-Pak — 15-line</span>
-          <span class="mushaf-option-blurb">Indo-Pak (Nastaliq) script in our own 15-line typesetting — exactly 15 lines on every page, set by this app.</span>
+          <span class="mushaf-option-blurb">Indo-Pak (Nastaliq) script in our own 15-line typesetting — up to 15 lines a page, every page ending at an ayah, set by this app.</span>
         </button>
       </div>
       <button id="mushafSkip" class="button button-quiet" type="button">Skip — use Regular</button>
@@ -510,6 +549,6 @@
 
   <noscript><p class="noscript-message">This Quran reader needs JavaScript enabled to load the surahs.</p></noscript>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=2026.12.10.1"></script>
+  <script src="app.js?v=2026.12.10.2"></script>
 </body>
 </html>

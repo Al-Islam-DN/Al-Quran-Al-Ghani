@@ -38,6 +38,18 @@ const HIFZ_LEVEL_KEY = 'alquran_hifz_level';
 const WBW_KEY = 'alquran_wbw_on';
 const BOOKMARKS_KEY = 'alquran_bookmarks';
 const AUTH_EMAIL_KEY = 'alquran_auth_email';
+const LOOP_KEY = 'alquran_loop_surah';
+const SLEEP_KEY = 'alquran_sleep_timer';
+const THEME_KEY = 'alquran_theme';
+const SLEEP_OPTIONS = ['off', '5', '10', '15', '30', '60', 'surah'];
+// First ayah of each of the 30 ajza (standard Madani division).
+const JUZ_STARTS = [
+  [1, 1], [2, 142], [2, 253], [3, 93], [4, 24], [4, 148], [5, 82],
+  [6, 111], [7, 88], [8, 41], [9, 94], [11, 6], [12, 53], [15, 1],
+  [17, 1], [18, 75], [21, 1], [23, 1], [25, 21], [27, 56], [29, 46],
+  [33, 31], [36, 28], [39, 32], [41, 47], [46, 1], [51, 31], [58, 1],
+  [67, 1], [78, 1]
+];
 
 // Reciters verified live against https://api.alquran.cloud/v1/edition/format/audio
 // AND spot-checked on surahs 1 and 36: every per-ayah edition below returns a
@@ -79,7 +91,7 @@ const RECITERS = [
 ];
 const FALLBACK_RECITER = 'ar.alafasy';
 const REPEAT_OPTIONS = [1, 3, 5, 10, 25, 50, 100];
-const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5];
+const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4];
 
 // Tafsir sources verified live against
 // https://api.quran.com/api/v4/resources/tafsirs (content loads per surah from
@@ -177,6 +189,17 @@ const elements = {
   rangeTo: document.getElementById('rangeTo'),
   playRangeButton: document.getElementById('playRangeButton'),
   speedSelect: document.getElementById('speedSelect'),
+  loopToggle: document.getElementById('loopToggle'),
+  sleepSelect: document.getElementById('sleepSelect'),
+  sleepStatus: document.getElementById('sleepStatus'),
+  juzSelect: document.getElementById('juzSelect'),
+  pageJumpForm: document.getElementById('pageJumpForm'),
+  pageJumpInput: document.getElementById('pageJumpInput'),
+  pageJumpHint: document.getElementById('pageJumpHint'),
+  readingProgressFill: document.getElementById('readingProgressFill'),
+  readingProgressLabel: document.getElementById('readingProgressLabel'),
+  listenEstimate: document.getElementById('listenEstimate'),
+  themeToggle: document.getElementById('themeToggle'),
   mushafSelect: document.getElementById('mushafSelect'),
   mushafOverlay: document.getElementById('mushafOverlay'),
   mushafSkip: document.getElementById('mushafSkip'),
@@ -350,7 +373,7 @@ function readScriptSetting() {
 const MUSHAFS = [
   { id: 'regular', label: 'Regular', blurb: 'The familiar scrolling list of ayahs, with translation and audio for each ayah.' },
   { id: 'uthmani15', label: 'Uthmani — 15-line', blurb: 'The printed Madani mushaf, page by page — real 15-line pages (604 pages), in the Uthmani script.' },
-  { id: 'indopak', label: 'Indo-Pak — 15-line', blurb: 'Indo-Pak (Nastaliq) script in our own 15-line typesetting — exactly 15 lines on every page, set by this app.' }
+  { id: 'indopak', label: 'Indo-Pak — 15-line', blurb: 'Indo-Pak (Nastaliq) script in our own 15-line typesetting — up to 15 lines a page, every page ending at an ayah, set by this app.' }
 ];
 
 function readMushafSetting() {
@@ -427,6 +450,12 @@ const state = {
   reciter: readReciterSetting(),
   repeatCount: readRepeatSetting(),
   speed: readSpeedSetting(),
+  loopSurah: readBooleanSetting(LOOP_KEY, false),
+  sleepChoice: SLEEP_OPTIONS.includes(storageGet(SLEEP_KEY)) ? storageGet(SLEEP_KEY) : 'off',
+  sleepTimerId: null,
+  sleepTickId: null,
+  sleepEndsAt: 0,
+  theme: storageGet(THEME_KEY) === 'paper' ? 'paper' : 'dark',
   mushaf: INITIAL_MUSHAF,
   script: INITIAL_MUSHAF === 'indopak' ? 'indopak' : 'uthmani',
   pageIndex: 0,
@@ -912,6 +941,8 @@ function renderReaderHeader(surah) {
     elements.goToAyahInput.value = '';
   }
   if (elements.goToAyahHint) elements.goToAyahHint.textContent = '';
+  updateListenEstimate();
+  updateReadingProgress(1);
 }
 
 function ayahDisplayText(surah, ayah) {
@@ -938,6 +969,8 @@ function afterRender() {
   if (state.wbw.on) ensureWbwData();
   updateDownloadUi();
   updatePageNav();
+  updateReadingProgress();
+  updateListenEstimate();
 }
 
 function renderAyahs() {
@@ -1480,6 +1513,7 @@ function makeShareAyahButton(ayah) {
 // a brief highlight on it.
 function highlightAyah(ayahNumber, behavior = 'smooth') {
   state.focusIndex = ayahNumber - 1;
+  updateReadingProgress(ayahNumber);
   scrollToAyah(ayahNumber, behavior);
   const targets = document.querySelectorAll(
     `.ayah-card[data-ayah="${ayahNumber}"], .ayah-run[data-ayah="${ayahNumber}"]`
@@ -1505,6 +1539,164 @@ function openDeepLinkIfAny() {
   return true;
 }
 
+
+/* ---- Quick features: progress, estimate, juz, page jump, loop,
+   sleep timer, paper theme ---- */
+
+function currentAyahNumber() {
+  if (!state.currentSurah) return 1;
+  if (state.playingIndex >= 0 && state.ayahs[state.playingIndex]) {
+    return state.ayahs[state.playingIndex].numberInSurah;
+  }
+  if (state.focusIndex >= 0 && state.ayahs[state.focusIndex]) {
+    return state.ayahs[state.focusIndex].numberInSurah;
+  }
+  const saved = getLastRead();
+  if (saved && saved.surah === state.currentSurah.number) return saved.ayah;
+  return 1;
+}
+
+function updateReadingProgress(ayahNumber) {
+  if (!elements.readingProgressFill || !state.currentSurah) return;
+  const total = state.currentSurah.numberOfAyahs || 1;
+  const current = Math.min(total, Math.max(1, ayahNumber || currentAyahNumber()));
+  const pct = Math.round((current / total) * 100);
+  elements.readingProgressFill.style.width = `${pct}%`;
+  if (elements.readingProgressLabel) {
+    elements.readingProgressLabel.textContent = `Ayah ${current} of ${total} · ${pct}%`;
+  }
+}
+
+function updateListenEstimate() {
+  if (!elements.listenEstimate || !state.currentSurah) return;
+  let seconds;
+  if (state.ayahs.length) {
+    // ~2.2 Arabic words per second at 1x for a typical murattal pace.
+    const words = state.ayahs.reduce(
+      (sum, ayah) => sum + String(ayah.arabic || '').split(/\s+/).filter(Boolean).length, 0);
+    seconds = words / 2.2;
+  } else {
+    seconds = state.currentSurah.numberOfAyahs * 12;
+  }
+  seconds /= state.speed;
+  let label;
+  if (seconds < 90) label = `≈ ${Math.max(5, Math.round(seconds / 5) * 5)} sec`;
+  else if (seconds < 3600) label = `≈ ${Math.round(seconds / 60)} min`;
+  else label = `≈ ${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`;
+  elements.listenEstimate.textContent = `🎧 ${label} to listen at ${state.speed}x (estimate)`;
+}
+
+function handleJuzChange() {
+  const value = Number(elements.juzSelect.value);
+  elements.juzSelect.value = '';
+  const start = JUZ_STARTS[value - 1];
+  if (start) openSurah(start[0], start[1]);
+}
+
+async function handlePageJump(event) {
+  event.preventDefault();
+  if (!isPageMode()) return;
+  const groups = pageGroups();
+  const max = state.mushaf === 'indopak' ? groups.length : 604;
+  const raw = Number(elements.pageJumpInput.value);
+  if (!Number.isFinite(raw)) {
+    elements.pageJumpHint.textContent = `Enter 1–${max}`;
+    return;
+  }
+  const page = Math.min(max, Math.max(1, Math.round(raw)));
+  elements.pageJumpInput.value = String(page);
+  elements.pageJumpHint.textContent = '';
+  if (state.mushaf === 'indopak') {
+    goToPage(page - 1);
+    return;
+  }
+  const localIndex = groups.findIndex((group) => group.page === page);
+  if (localIndex >= 0) {
+    goToPage(localIndex);
+    return;
+  }
+  // Page is in another surah: ask Quran.com which ayah starts it.
+  elements.pageJumpHint.textContent = 'Finding page…';
+  try {
+    const response = await fetch(`${QURAN_API_BASE}/verses/by_page/${page}?per_page=1`);
+    if (!response.ok) throw new Error('page lookup failed');
+    const payload = await response.json();
+    const key = payload && payload.verses && payload.verses[0] && payload.verses[0].verse_key;
+    const match = String(key || '').match(/^(\d+):(\d+)$/);
+    if (!match) throw new Error('page lookup failed');
+    elements.pageJumpHint.textContent = '';
+    openSurah(Number(match[1]), Number(match[2]));
+  } catch (error) {
+    elements.pageJumpHint.textContent = 'Could not find that page — check your connection.';
+  }
+}
+
+function setSleepStatus(text) {
+  if (elements.sleepStatus) elements.sleepStatus.textContent = text;
+}
+
+function clearSleepTimer() {
+  if (state.sleepTimerId) window.clearTimeout(state.sleepTimerId);
+  if (state.sleepTickId) window.clearInterval(state.sleepTickId);
+  state.sleepTimerId = null;
+  state.sleepTickId = null;
+  state.sleepEndsAt = 0;
+}
+
+function fireSleepTimer() {
+  clearSleepTimer();
+  const player = activePlayer();
+  if (player && !player.paused) player.pause();
+  setSleepStatus('🌙 Sleep timer — paused');
+  updatePlaybackUi();
+}
+
+function armSleepTimer() {
+  clearSleepTimer();
+  const minutes = Number(state.sleepChoice);
+  if (!Number.isFinite(minutes) || minutes <= 0) {
+    setSleepStatus(state.sleepChoice === 'surah' ? '🌙 Sleep at end of surah' : '');
+    return;
+  }
+  state.sleepEndsAt = Date.now() + minutes * 60000;
+  const tick = () => {
+    const left = Math.max(0, state.sleepEndsAt - Date.now());
+    const m = Math.floor(left / 60000);
+    const s = Math.floor((left % 60000) / 1000);
+    setSleepStatus(`🌙 Sleep in ${m}:${String(s).padStart(2, '0')}`);
+  };
+  tick();
+  state.sleepTickId = window.setInterval(tick, 1000);
+  state.sleepTimerId = window.setTimeout(fireSleepTimer, minutes * 60000);
+}
+
+function handleSleepChange() {
+  const value = elements.sleepSelect.value;
+  state.sleepChoice = SLEEP_OPTIONS.includes(value) ? value : 'off';
+  storageSet(SLEEP_KEY, state.sleepChoice);
+  armSleepTimer();
+}
+
+function handleLoopChange() {
+  state.loopSurah = elements.loopToggle.checked;
+  storageSet(LOOP_KEY, String(state.loopSurah));
+}
+
+function applyTheme() {
+  const paper = state.theme === 'paper';
+  document.body.classList.toggle('theme-paper', paper);
+  if (elements.themeToggle) {
+    elements.themeToggle.textContent = paper ? '🌙 Dark' : '📜 Paper';
+    elements.themeToggle.setAttribute('aria-pressed', String(paper));
+  }
+}
+
+function handleThemeToggle() {
+  state.theme = state.theme === 'paper' ? 'dark' : 'paper';
+  storageSet(THEME_KEY, state.theme);
+  applyTheme();
+}
+
 function handleGoToAyah(event) {
   event.preventDefault();
   if (!state.currentSurah) return;
@@ -1522,6 +1714,7 @@ function handleGoToAyah(event) {
   }
   elements.goToAyahHint.textContent = '';
   highlightAyah(value);
+  updateReadingProgress(value);
 }
 
 function keyboardAyahIndex() {
@@ -1688,6 +1881,7 @@ function observeAyahs() {
       .sort((a, b) => Math.abs(a.boundingClientRect.top) - Math.abs(b.boundingClientRect.top))[0];
     if (visible && state.currentSurah && state.playingIndex === -1) {
       const ayahNumber = Number(visible.target.dataset.ayah);
+      updateReadingProgress(ayahNumber);
       const saved = getLastRead();
       if (!saved || saved.surah !== state.currentSurah.number || saved.ayah !== ayahNumber) {
         saveLastRead(state.currentSurah.number, ayahNumber);
@@ -1786,6 +1980,14 @@ function visibleAyahEntries() {
 
 function updatePageNav() {
   const navs = document.querySelectorAll('.page-nav');
+  if (elements.pageJumpForm) {
+    elements.pageJumpForm.hidden = !isPageMode();
+    if (isPageMode() && elements.pageJumpInput) {
+      const max = state.mushaf === 'indopak' ? pageGroups().length : 604;
+      elements.pageJumpInput.max = String(max);
+      elements.pageJumpInput.placeholder = `Page 1–${max}`;
+    }
+  }
   if (!isPageMode() || !state.currentSurah || !state.ayahs.length) {
     navs.forEach((nav) => { nav.hidden = true; });
     return;
@@ -1813,7 +2015,11 @@ function goToPage(pageIndex) {
   state.pageIndex = Math.min(Math.max(0, pageIndex), groups.length - 1);
   renderAyahs();
   const first = groups[state.pageIndex].entries[0];
-  if (first) scrollToAyah(first.ayah.numberInSurah, 'auto');
+  if (first) {
+    state.focusIndex = first.index;
+    updateReadingProgress(first.ayah.numberInSurah);
+    scrollToAyah(first.ayah.numberInSurah, 'auto');
+  }
   else window.scrollTo({ top: 0 });
 }
 
@@ -1987,30 +2193,80 @@ function indopakTypeset() {
   if (state.indopakSet && state.indopakSet.key === key) return state.indopakSet;
 
   const spaceWidth = measureWordPx(' ', fontPx);
-  const lines = [];
+  // Pages hold at most 15 lines and END AT AN AYAH BOUNDARY: an ayah
+  // that would split across the page break is moved whole to the next
+  // page (the page it leaves may end a little short). Only an ayah
+  // longer than a full page by itself still splits. (Uthmani mode is
+  // untouched — it keeps the real Madani page breaks.)
+  const pages = [];
+  let pageLines = [];
   let line = [];
   let used = 0;
-  const pushLine = () => { lines.push(line); line = []; used = 0; };
+  const pushLine = () => {
+    pageLines.push(line);
+    line = [];
+    used = 0;
+    if (pageLines.length >= 15) {
+      pages.push({ lines: pageLines });
+      pageLines = [];
+    }
+  };
+  const endPage = () => {
+    if (line.length) { pageLines.push(line); line = []; used = 0; }
+    if (pageLines.length) { pages.push({ lines: pageLines }); pageLines = []; }
+  };
   const addItem = (item, width) => {
     if (line.length && used + spaceWidth + width > lineWidth) pushLine();
     used += (line.length ? spaceWidth : 0) + width;
     line.push(item);
   };
+  const ayahLineCount = (items) => {
+    let count = 1;
+    let widthUsed = 0;
+    items.forEach(({ width }) => {
+      if (widthUsed && widthUsed + spaceWidth + width > lineWidth) {
+        count++;
+        widthUsed = width;
+      } else {
+        widthUsed += (widthUsed ? spaceWidth : 0) + width;
+      }
+    });
+    return count;
+  };
 
   state.ayahs.forEach((ayah, ayahIndex) => {
     const texts = mushafSpanTexts(ayah);
-    texts.forEach((text, wordIndex) => {
-      addItem({ ayahIndex, wordIndex, marker: false }, measureWordPx(text, fontPx));
-    });
+    const items = texts.map((text, wordIndex) => ({
+      item: { ayahIndex, wordIndex, marker: false },
+      width: measureWordPx(text, fontPx)
+    }));
     const markerText = `﴿${toArabicDigits(ayah.numberInSurah)}﴾`;
-    addItem({ ayahIndex, wordIndex: -1, marker: true }, measureWordPx(markerText, fontPx));
-  });
-  if (line.length) pushLine();
+    items.push({
+      item: { ayahIndex, wordIndex: -1, marker: true },
+      width: measureWordPx(markerText, fontPx)
+    });
 
-  const pages = [];
-  for (let i = 0; i < lines.length; i += 15) {
-    pages.push({ lines: lines.slice(i, i + 15) });
-  }
+    const snapshot = {
+      pages: pages.length,
+      pageLines: pageLines.slice(),
+      line: line.slice(),
+      used
+    };
+    const pageWasEmpty = !pageLines.length && !line.length;
+    items.forEach(({ item, width }) => addItem(item, width));
+    const splitAcrossPages = pages.length > snapshot.pages
+      && (line.length > 0 || pageLines.length > 0);
+    if (splitAcrossPages && !pageWasEmpty && ayahLineCount(items) <= 15) {
+      // Roll back and start this ayah on a fresh page instead.
+      pages.length = snapshot.pages;
+      pageLines = snapshot.pageLines;
+      line = snapshot.line;
+      used = snapshot.used;
+      endPage();
+      items.forEach(({ item, width }) => addItem(item, width));
+    }
+  });
+  endPage();
   if (!pages.length) pages.push({ lines: [] });
   const ayahStartPage = new Map();
   pages.forEach((page, pageIndex) => {
@@ -2805,6 +3061,7 @@ function updatePlaybackUi() {
   }
 
   setPlayingCard();
+  updateReadingProgress();
 }
 
 // Build the playback queue: for "all", every ayah (with audio) from
@@ -2932,6 +3189,7 @@ function startQueuedPlayback(mode, startIndex) {
       }
     }
   }
+  if (Number(state.sleepChoice) > 0 && !state.sleepTimerId) armSleepTimer();
   state.playbackMode = mode;
   state.queue = buildQueue(mode, startIndex);
   state.queuePos = -1;
@@ -3089,9 +3347,47 @@ function stopAudio() {
   updatePlaybackUi();
 }
 
+
+// Early page turn (mushaf modes): when the playing ayah is about one
+// word from finishing and the NEXT queued ayah lives on another page,
+// flip to that page now so the reader sees it coming. Audio and
+// highlight continue untouched — only the visible page changes; the
+// next ayah's own start then scrolls/highlights as usual.
+function maybeEarlyPageTurn(player) {
+  if (!isPageMode() || state.queuePos < 0 || state.playingIndex < 0) return;
+  if (!player || player !== activePlayer()) return;
+  const nextEntry = state.queue[state.queuePos + 1];
+  if (nextEntry === undefined || nextEntry === SURAH_ENTRY
+    || nextEntry === state.playingIndex) return;
+  const nextAyah = state.ayahs[nextEntry];
+  if (!nextAyah) return;
+  const groups = pageGroups();
+  const nextGroupIndex = groups.findIndex((group) =>
+    group.entries.some((entry) => entry.ayah.numberInSurah === nextAyah.numberInSurah));
+  if (nextGroupIndex < 0 || nextGroupIndex === state.pageIndex) return;
+  const duration = player.duration;
+  if (!Number.isFinite(duration) || duration <= 0) return;
+  const ayah = state.ayahs[state.playingIndex];
+  const words = Math.max(1, String(ayah ? ayah.arabic : '').split(/\s+/).filter(Boolean).length);
+  // About one word before the end (clamped to a sane window).
+  const threshold = Math.min(1.5, Math.max(0.35, duration / words));
+  const remaining = duration - player.currentTime;
+  if (remaining > 0 && remaining <= threshold) {
+    state.pageIndex = nextGroupIndex;
+    renderAyahs();
+  }
+}
+
 function handleAudioEnded() {
   if (state.queuePos >= 0 && state.queuePos < state.queue.length - 1) {
     playQueueAt(state.queuePos + 1);
+    return;
+  }
+  const finishedMode = state.playbackMode;
+  if (finishedMode === 'all' && state.sleepChoice === 'surah') {
+    setSleepStatus('🌙 Sleep timer — paused at end of surah');
+  } else if (finishedMode === 'all' && state.loopSurah && state.ayahs.length) {
+    startQueuedPlayback('all', 0);
     return;
   }
   state.playingIndex = -1;
@@ -3369,6 +3665,7 @@ function handleSpeedChange() {
   storageSet(SPEED_KEY, String(value));
   elements.audioPlayer.playbackRate = value;
   if (elements.echoPlayer) elements.echoPlayer.playbackRate = value;
+  updateListenEstimate();
 }
 
 function handleMushafChange() {
@@ -4486,7 +4783,7 @@ const TOUR_STEPS = [
     view: 'reader',
     target: () => elements.playAllButton,
     title: 'Play all, at your pace',
-    text: 'Play the whole surah with ayah-by-ayah highlighting, and use the Speed control in the Edit recitation panel to slow down to 0.5x or speed up to 2.5x.'
+    text: 'Play the whole surah with ayah-by-ayah highlighting, and use the Speed control in the Edit recitation panel to slow down to 0.5x or speed up to 4x.'
   },
   {
     view: 'reader',
@@ -5599,6 +5896,11 @@ function installEventListeners() {
   elements.rangeFrom.addEventListener('change', () => handleRangeChange('from'));
   elements.rangeTo.addEventListener('change', () => handleRangeChange('to'));
   elements.speedSelect.addEventListener('change', handleSpeedChange);
+  if (elements.loopToggle) elements.loopToggle.addEventListener('change', handleLoopChange);
+  if (elements.sleepSelect) elements.sleepSelect.addEventListener('change', handleSleepChange);
+  if (elements.juzSelect) elements.juzSelect.addEventListener('change', handleJuzChange);
+  if (elements.pageJumpForm) elements.pageJumpForm.addEventListener('submit', handlePageJump);
+  if (elements.themeToggle) elements.themeToggle.addEventListener('click', handleThemeToggle);
   elements.mushafSelect.addEventListener('change', handleMushafChange);
   elements.mushafSkip.addEventListener('click', () => chooseMushaf('regular'));
   document.querySelectorAll('.mushaf-option').forEach((button) => {
@@ -5663,6 +5965,7 @@ function installEventListeners() {
     player.addEventListener('ended', () => {
       if (player === activePlayer()) handleAudioEnded();
     });
+    player.addEventListener('timeupdate', () => maybeEarlyPageTurn(player));
     player.addEventListener('loadedmetadata', () => {
       player.playbackRate = state.speed;
     });
@@ -5880,6 +6183,22 @@ function populateSelects() {
 
   elements.repeatSelect.value = String(state.repeatCount);
   elements.speedSelect.value = String(state.speed);
+  if (elements.loopToggle) elements.loopToggle.checked = state.loopSurah;
+  if (elements.sleepSelect) elements.sleepSelect.value = state.sleepChoice;
+  if (elements.juzSelect) {
+    elements.juzSelect.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Go to juz…';
+    elements.juzSelect.append(placeholder);
+    JUZ_STARTS.forEach((start, index) => {
+      const option = document.createElement('option');
+      option.value = String(index + 1);
+      option.textContent = `Juz ${index + 1} · ${start[0]}:${start[1]}`;
+      elements.juzSelect.append(option);
+    });
+    elements.juzSelect.value = '';
+  }
   elements.tafsirSelect.value = String(state.tafsirId);
   elements.tafsirToggle.checked = state.tafsirOn;
 }
@@ -5900,6 +6219,8 @@ function init() {
   document.addEventListener('alquran:notice-dismissed', afterNoticeSequence);
   if (storageGet(NOTICE_KEY) === '1') afterNoticeSequence();
   populateSelects();
+  applyTheme();
+  if (state.sleepChoice === 'surah') setSleepStatus('🌙 Sleep at end of surah');
   applyFontScale();
   setTranslationVisible(state.translationVisible);
   applyScript();
