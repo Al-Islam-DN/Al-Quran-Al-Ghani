@@ -332,6 +332,8 @@ main {
 
 .button-gold:hover:not(:disabled) { background: var(--gold-bright); }
 .button-quiet { background: rgba(255,255,255,0.045); }
+/* Fixed width so Pause <-> Resume label swaps don't shift the controls. */
+.pause-resume-button { min-width: 7.75rem; }
 
 .reader-view { padding-top: 0.5rem; }
 .reader-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; }

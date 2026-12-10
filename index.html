@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Manrope:wght@400;500;600;700;800&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026.12.10.3">
+  <link rel="stylesheet" href="styles.css?v=2026.12.10.4">
 </head>
 <body>
   <header class="site-header">
@@ -201,6 +201,7 @@
       <div class="reader-controls" aria-label="Reader controls">
         <div class="control-group playback-controls">
           <button id="playAllButton" class="button button-gold" type="button">▶ Play all</button>
+          <button id="pauseResumeButton" class="button button-gold pause-resume-button" type="button" disabled aria-label="Pause playback">⏸ Pause</button>
           <button id="stopAudioButton" class="button button-quiet" type="button" disabled>■ Stop</button>
           <span id="audioStatus" class="audio-status" aria-live="polite"></span>
           <span id="reciterNow" class="reciter-now" aria-live="polite"></span>
@@ -549,6 +550,6 @@
 
   <noscript><p class="noscript-message">This Quran reader needs JavaScript enabled to load the surahs.</p></noscript>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=2026.12.10.3"></script>
+  <script src="app.js?v=2026.12.10.4"></script>
 </body>
 </html>

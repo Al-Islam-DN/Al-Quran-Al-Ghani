@@ -177,6 +177,7 @@ const elements = {
   bismillah: document.getElementById('bismillah'),
   ayahList: document.getElementById('ayahList'),
   playAllButton: document.getElementById('playAllButton'),
+  pauseResumeButton: document.getElementById('pauseResumeButton'),
   stopAudioButton: document.getElementById('stopAudioButton'),
   audioStatus: document.getElementById('audioStatus'),
   reciterNow: document.getElementById('reciterNow'),
@@ -3088,6 +3089,15 @@ function updatePlaybackUi() {
     ? (isPlaying ? '❚❚ Pause range' : '▶ Resume range')
     : '▶ Play range';
   elements.stopAudioButton.disabled = !hasTrack;
+  // Prominent Pause/Resume: same source of truth (queue + player state)
+  // as Play all, per-ayah buttons, Space, and the sleep timer. Disabled
+  // until something is playing/paused; a paused queue shows Resume.
+  if (elements.pauseResumeButton) {
+    const showResume = hasTrack && !isPlaying;
+    elements.pauseResumeButton.disabled = !hasTrack;
+    elements.pauseResumeButton.textContent = showResume ? '▶ Resume' : '⏸ Pause';
+    elements.pauseResumeButton.setAttribute('aria-label', showResume ? 'Resume playback' : 'Pause playback');
+  }
 
   document.querySelectorAll('.ayah-play-button').forEach((button) => {
     const index = Number(button.dataset.index);
@@ -3213,6 +3223,13 @@ function playQueueAt(pos) {
   updatePlaybackUi();
 
   const playPromise = player.play();
+  // Refresh now that playback has been requested (the UI above ran
+  // while the player was still paused, which would flash "Resume"),
+  // and again when it actually starts; the 'play' event also syncs.
+  updatePlaybackUi();
+  if (playPromise && typeof playPromise.then === 'function') {
+    playPromise.then(() => updatePlaybackUi()).catch(() => {});
+  }
   if (playPromise && typeof playPromise.catch === 'function') {
     playPromise.catch(() => {
       // A failed load on the echo player is handled by its error listener
@@ -3260,8 +3277,13 @@ function startQueuedPlayback(mode, startIndex) {
 }
 
 function togglePauseResume() {
+  if (state.queuePos < 0) return;
   const player = activePlayer();
   if (player.paused) {
+    // Keep the Echo (Web Audio) chain alive across pause/resume.
+    if (state.echo.active && state.echo.ctx && state.echo.ctx.state === 'suspended') {
+      state.echo.ctx.resume();
+    }
     player.playbackRate = state.speed;
     const playPromise = player.play();
     if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => updatePlaybackUi());
@@ -5973,6 +5995,9 @@ function installEventListeners() {
   });
   elements.translationToggle.addEventListener('change', () => setTranslationVisible(elements.translationToggle.checked));
   elements.playAllButton.addEventListener('click', togglePlayAll);
+  if (elements.pauseResumeButton) {
+    elements.pauseResumeButton.addEventListener('click', togglePauseResume);
+  }
   elements.editRecitationButton.addEventListener('click', toggleRecitationPanel);
   elements.recitationClose.addEventListener('click', closeRecitationPanel);
   document.addEventListener('keydown', (event) => {
