@@ -1420,6 +1420,25 @@ body.script-indopak .bismillah { line-height: 2.4; }
 .go-to-ayah-input:focus { border-color: var(--gold); box-shadow: 0 0 0 4px rgba(214, 183, 94, 0.13); }
 .go-to-ayah-hint { color: #f0a8a8; font-size: 0.86rem; font-weight: 700; }
 .go-to-ayah.shake { animation: go-to-shake 0.35s ease; }
+.jump-input-wrap { position: relative; }
+.jump-input { width: 13.5rem; max-width: 72vw; }
+.jump-suggestions {
+  position: absolute; top: calc(100% + 0.4rem); left: 0; z-index: 60;
+  min-width: 16rem; max-width: min(20rem, 86vw); max-height: 18rem; overflow-y: auto;
+  padding: 0.35rem; border: 1px solid var(--line); border-radius: 1rem;
+  background: var(--panel-strong); box-shadow: var(--shadow);
+}
+.jump-suggestions[hidden] { display: none; }
+.jump-suggestion {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 0.8rem;
+  width: 100%; padding: 0.55rem 0.7rem; border: 0; border-radius: 0.7rem;
+  background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.jump-suggestion:hover, .jump-suggestion.active { background: rgba(214, 183, 94, 0.16); }
+.jump-suggestion-main { font-weight: 800; }
+.jump-suggestion-meta { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+body.theme-paper .jump-suggestions { background: #fffaf0; }
+body.theme-paper .jump-suggestion:hover, body.theme-paper .jump-suggestion.active { background: rgba(138, 109, 31, 0.14); }
 @keyframes go-to-shake {
   0%, 100% { transform: translateX(0); }
   25% { transform: translateX(-5px); }

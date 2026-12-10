@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Manrope:wght@400;500;600;700;800&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026.12.10.4">
+  <link rel="stylesheet" href="styles.css?v=2026.12.10.5">
 </head>
 <body>
   <header class="site-header">
@@ -163,9 +163,12 @@
     <section id="readerView" class="view reader-view" hidden aria-labelledby="readerEnglishName">
       <div class="reader-toolbar reader-toolbar-top">
         <button id="backButton" class="button button-quiet" type="button">← All surahs</button>
-        <form id="goToAyahForm" class="go-to-ayah" novalidate>
-          <label class="sr-only" for="goToAyahInput">Go to ayah number</label>
-          <input id="goToAyahInput" class="go-to-ayah-input" type="number" min="1" step="1" inputmode="numeric" placeholder="Ayah #" autocomplete="off">
+        <form id="goToAyahForm" class="go-to-ayah jump-box" novalidate>
+          <label class="sr-only" for="goToAyahInput">Type a surah and ayah, like 9:118 or Taubah 118</label>
+          <div class="jump-input-wrap">
+            <input id="goToAyahInput" class="go-to-ayah-input jump-input" type="text" placeholder="Type 9:118 or Taubah 118" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="jumpSuggestions" aria-autocomplete="list">
+            <div id="jumpSuggestions" class="jump-suggestions" role="listbox" aria-label="Surah suggestions" hidden></div>
+          </div>
           <button id="goToAyahButton" class="button button-quiet" type="submit">Go</button>
           <span id="goToAyahHint" class="go-to-ayah-hint" role="status" aria-live="polite"></span>
         </form>
@@ -550,6 +553,6 @@
 
   <noscript><p class="noscript-message">This Quran reader needs JavaScript enabled to load the surahs.</p></noscript>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=2026.12.10.4"></script>
+  <script src="app.js?v=2026.12.10.5"></script>
 </body>
 </html>

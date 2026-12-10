@@ -160,6 +160,7 @@ const elements = {
   goToAyahForm: document.getElementById('goToAyahForm'),
   goToAyahInput: document.getElementById('goToAyahInput'),
   goToAyahHint: document.getElementById('goToAyahHint'),
+  jumpSuggestions: document.getElementById('jumpSuggestions'),
   surahInfo: document.getElementById('surahInfo'),
   surahSearch: document.getElementById('surahSearch'),
   surahGrid: document.getElementById('surahGrid'),
@@ -937,12 +938,9 @@ function renderReaderHeader(surah) {
     if (surah.englishNameTranslation) parts.push(`“${surah.englishNameTranslation}”`);
     elements.surahInfo.textContent = parts.filter(Boolean).join(' · ');
   }
-  if (elements.goToAyahInput) {
-    elements.goToAyahInput.max = String(surah.numberOfAyahs);
-    elements.goToAyahInput.placeholder = `Ayah 1–${surah.numberOfAyahs}`;
-    elements.goToAyahInput.value = '';
-  }
+  if (elements.goToAyahInput) elements.goToAyahInput.value = '';
   if (elements.goToAyahHint) elements.goToAyahHint.textContent = '';
+  hideJumpSuggestions();
   updateListenEstimate();
   updateReadingProgress(1);
 }
@@ -1708,13 +1706,269 @@ function handleThemeToggle() {
   applyTheme();
 }
 
+/* ---- Type-to-jump: choose ayat by typing instead of dropdowns.
+   Accepts "9:118", "9 118", "118" (ayah in current surah when the
+   number can't be a surah), "36" (surah), "ayah 5", and surah names
+   with or without an ayah ("Taubah 118", "Al-Kahf"). ---- */
+const SURAH_ALIASES = {
+  1: ['fatiha', 'fateha', 'opening'], 2: ['baqarah', 'bakara', 'cow'],
+  3: ['imran', 'aal e imran'], 4: ['nisa', 'women'], 5: ['maidah', 'maida', 'table'],
+  6: ['anam', 'cattle'], 7: ['araf'], 8: ['anfal'], 9: ['taubah', 'tawbah', 'tawba', 'toba'],
+  10: ['yunus', 'jonah'], 11: ['hud'], 12: ['yusuf', 'yousuf', 'joseph'],
+  13: ['rad', 'thunder'], 14: ['ibrahim', 'abraham'], 15: ['hijr'],
+  16: ['nahl', 'bee'], 17: ['isra', 'bani israil'], 18: ['kahf', 'kahaf', 'cave'],
+  19: ['maryam', 'mariam', 'mary'], 20: ['taha', 'ta ha'], 21: ['anbiya', 'prophets'],
+  22: ['hajj'], 23: ['muminun', 'believers'], 24: ['nur', 'noor', 'light'],
+  25: ['furqan'], 26: ['shuara', 'poets'], 27: ['naml', 'ant'],
+  28: ['qasas', 'stories'], 29: ['ankabut', 'spider'], 30: ['rum', 'rome'],
+  31: ['luqman'], 32: ['sajdah', 'sajda'], 33: ['ahzab'], 34: ['saba'],
+  35: ['fatir'], 36: ['yaseen', 'yasin', 'ya sin'], 37: ['saffat'],
+  38: ['sad'], 39: ['zumar'], 40: ['ghafir', 'mumin'], 41: ['fussilat'],
+  42: ['shura'], 43: ['zukhruf'], 44: ['dukhan', 'smoke'], 45: ['jathiyah'],
+  46: ['ahqaf'], 47: ['muhammad'], 48: ['fath', 'victory'], 49: ['hujurat'],
+  50: ['qaf'], 51: ['dhariyat', 'zariyat'], 52: ['tur', 'mount'], 53: ['najm', 'star'],
+  54: ['qamar', 'moon'], 55: ['rahman', 'rehman'], 56: ['waqiah', 'waqia'],
+  57: ['hadid', 'iron'], 58: ['mujadila'], 59: ['hashr'], 60: ['mumtahanah'],
+  61: ['saff'], 62: ['jumuah', 'jumma', 'friday'], 63: ['munafiqun'],
+  64: ['taghabun'], 65: ['talaq', 'divorce'], 66: ['tahrim'], 67: ['mulk'],
+  68: ['qalam', 'pen'], 69: ['haqqah'], 70: ['maarij'], 71: ['nuh', 'noah'],
+  72: ['jinn'], 73: ['muzzammil'], 74: ['muddaththir'], 75: ['qiyamah', 'qiyama'],
+  76: ['insan', 'dahr'], 77: ['mursalat'], 78: ['naba'], 79: ['naziat'],
+  80: ['abasa'], 81: ['takwir'], 82: ['infitar'], 83: ['mutaffifin'],
+  84: ['inshiqaq'], 85: ['buruj'], 86: ['tariq'], 87: ['ala'],
+  88: ['ghashiyah'], 89: ['fajr', 'dawn'], 90: ['balad', 'city'],
+  91: ['shams', 'sun'], 92: ['layl', 'lail', 'night'], 93: ['duha'],
+  94: ['sharh', 'inshirah'], 95: ['tin', 'fig'], 96: ['alaq', 'iqra'],
+  97: ['qadr'], 98: ['bayyinah'], 99: ['zalzalah', 'zilzal'],
+  100: ['adiyat'], 101: ['qariah'], 102: ['takathur'], 103: ['asr'],
+  104: ['humazah'], 105: ['fil', 'feel', 'elephant'], 106: ['quraish', 'quraysh'],
+  107: ['maun'], 108: ['kausar', 'kawthar', 'kauthar'], 109: ['kafirun'],
+  110: ['nasr', 'help'], 111: ['masad', 'lahab'], 112: ['ikhlas'],
+  113: ['falaq'], 114: ['nas', 'naas']
+};
+
+function normalizeJumpName(value) {
+  let text = String(value || '').toLowerCase()
+    .replace(/[’'`ʿʼ]/g, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b(surah|sura|the)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  // Drop a leading article: Al-Kahf / At-Taubah / Ar-Rahman -> kahf…
+  text = text.replace(/^(al|at|as|ar|an|ash|az|ad|adh|ath)\s+/, '');
+  return text.replace(/\s+/g, '')
+    .replace(/au/g, 'aw')
+    .replace(/ee/g, 'i')
+    .replace(/oo/g, 'u')
+    .replace(/ou/g, 'u')
+    .replace(/ph/g, 'f')
+    .replace(/(.)\1+/g, '$1')
+    .replace(/h$/, '');
+}
+
+function jumpNameSkeleton(normalized) {
+  return normalized.replace(/[aeiou]/g, '');
+}
+
+function surahJumpNames(surah) {
+  const names = [surah.englishName, surah.englishNameTranslation]
+    .concat(SURAH_ALIASES[surah.number] || []);
+  return names.filter(Boolean).map(normalizeJumpName);
+}
+
+function matchSurahByName(namePart) {
+  const query = normalizeJumpName(namePart);
+  if (!query) return null;
+  let prefixMatch = null;
+  let prefixCount = 0;
+  for (const surah of state.surahs) {
+    const names = surahJumpNames(surah);
+    if (names.includes(query)) return surah;
+    if (query.length >= 3 && names.some((name) => name.startsWith(query))) {
+      prefixMatch = surah;
+      prefixCount += 1;
+    }
+  }
+  if (prefixCount === 1) return prefixMatch;
+  // Vowel-less skeleton catches Kahaf/Kahf style spellings.
+  const skeleton = jumpNameSkeleton(query);
+  const skeletonMatches = state.surahs.filter((surah) =>
+    surahJumpNames(surah).some((name) => jumpNameSkeleton(name) === skeleton));
+  return skeletonMatches.length === 1 ? skeletonMatches[0] : null;
+}
+
+function jumpTargetError(message) {
+  return { error: message };
+}
+
+function makeJumpTarget(surah, ayah) {
+  if (!surah) return jumpTargetError('Surah must be 1–114');
+  if (ayah == null) return { surah: surah.number, ayah: null };
+  if (!Number.isInteger(ayah) || ayah < 1 || ayah > surah.numberOfAyahs) {
+    return jumpTargetError(`Surah ${surah.englishName} has ${surah.numberOfAyahs} ayahs`);
+  }
+  return { surah: surah.number, ayah };
+}
+
+function parseJumpQuery(raw) {
+  const query = String(raw || '').trim().replace(/\s+/g, ' ');
+  if (!query) return null;
+  if (!state.surahs.length) return jumpTargetError('Surahs are still loading — try again in a moment.');
+  let match;
+  // "9:118", "9.118", "9/118", "9 118"
+  if ((match = query.match(/^(\d{1,3})\s*[:.\/]\s*(\d{1,3})$/))
+    || (match = query.match(/^(\d{1,3})\s+(\d{1,3})$/))) {
+    const surah = state.surahs.find((item) => item.number === Number(match[1]));
+    return makeJumpTarget(surah, Number(match[2]));
+  }
+  // "ayah 5" — ayah in the current surah
+  if ((match = query.match(/^ayah?\s*(\d{1,3})$/i))) {
+    if (!state.currentSurah) return jumpTargetError('Open a surah first, or type like 9:118');
+    return makeJumpTarget(state.currentSurah, Number(match[1]));
+  }
+  // "surah 36"
+  if ((match = query.match(/^surah\s+(\d{1,3})$/i))) {
+    return makeJumpTarget(state.surahs.find((item) => item.number === Number(match[1])), null);
+  }
+  // Single number: 1–114 is a surah, above that an ayah here.
+  if ((match = query.match(/^(\d{1,3})$/))) {
+    const value = Number(match[1]);
+    if (value >= 1 && value <= 114) {
+      return makeJumpTarget(state.surahs.find((item) => item.number === value), null);
+    }
+    if (!state.currentSurah) return jumpTargetError('Open a surah first, or type like 9:118');
+    return makeJumpTarget(state.currentSurah, value);
+  }
+  // "Taubah 118" / "Yaseen 1"
+  if ((match = query.match(/^(.+?)[\s:.-]+(\d{1,3})$/))) {
+    const surah = matchSurahByName(match[1]);
+    if (surah) return makeJumpTarget(surah, Number(match[2]));
+  }
+  // Name alone: "Al-Kahf"
+  const surah = matchSurahByName(query);
+  if (surah) return makeJumpTarget(surah, null);
+  return jumpTargetError(`No surah matches “${query}” — try 9:118 or Taubah 118`);
+}
+
+function buildJumpSuggestions(raw) {
+  const query = String(raw || '').trim().replace(/\s+/g, ' ');
+  if (!query || !state.surahs.length) return [];
+  const single = query.match(/^(\d{1,3})$/);
+  if (single) {
+    const value = Number(single[1]);
+    const items = [];
+    if (value >= 1 && value <= 114) {
+      items.push({ surah: value, ayah: null });
+      if (state.currentSurah && value <= state.currentSurah.numberOfAyahs) {
+        items.push({ surah: state.currentSurah.number, ayah: value, currentAyah: true });
+      }
+    } else if (state.currentSurah && value <= state.currentSurah.numberOfAyahs) {
+      items.push({ surah: state.currentSurah.number, ayah: value, currentAyah: true });
+    }
+    return items;
+  }
+  const parsed = parseJumpQuery(query);
+  if (parsed && !parsed.error && /\d/.test(query)) return [parsed];
+  if (parsed && parsed.error && /\d/.test(query)) return [];
+  // Partial name: rank exact, then prefix, then contains, then skeleton.
+  const needle = normalizeJumpName(query.replace(/[\s:.-]+\d{1,3}$/, ''));
+  if (!needle || !/[a-z]/.test(needle)) return [];
+  const scored = [];
+  for (const surah of state.surahs) {
+    const names = surahJumpNames(surah);
+    let score = -1;
+    if (names.includes(needle)) score = 0;
+    else if (names.some((name) => name.startsWith(needle))) score = 1;
+    else if (names.some((name) => name.includes(needle))) score = 2;
+    else if (names.some((name) => jumpNameSkeleton(name).startsWith(jumpNameSkeleton(needle)))) score = 3;
+    if (score >= 0) scored.push({ surah: surah.number, ayah: null, score });
+  }
+  scored.sort((a, b) => a.score - b.score || a.surah - b.surah);
+  return scored.slice(0, 8);
+}
+
+let jumpSuggestionItems = [];
+let jumpActiveIndex = -1;
+
+function hideJumpSuggestions() {
+  jumpSuggestionItems = [];
+  jumpActiveIndex = -1;
+  if (elements.jumpSuggestions) {
+    elements.jumpSuggestions.hidden = true;
+    elements.jumpSuggestions.replaceChildren();
+  }
+  if (elements.goToAyahInput) elements.goToAyahInput.setAttribute('aria-expanded', 'false');
+}
+
+function renderJumpSuggestions() {
+  if (!elements.jumpSuggestions || !elements.goToAyahInput) return;
+  jumpSuggestionItems = buildJumpSuggestions(elements.goToAyahInput.value);
+  jumpActiveIndex = jumpSuggestionItems.length ? 0 : -1;
+  elements.jumpSuggestions.replaceChildren();
+  jumpSuggestionItems.forEach((item, index) => {
+    const surah = state.surahs.find((entry) => entry.number === item.surah);
+    if (!surah) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'jump-suggestion' + (index === jumpActiveIndex ? ' active' : '');
+    button.id = `jumpSuggestion-${index}`;
+    button.setAttribute('role', 'option');
+    button.setAttribute('aria-selected', String(index === jumpActiveIndex));
+    button.dataset.surah = String(item.surah);
+    if (item.ayah) button.dataset.ayah = String(item.ayah);
+    const main = document.createElement('span');
+    main.className = 'jump-suggestion-main';
+    main.textContent = item.currentAyah
+      ? `Ayah ${item.ayah} in ${surah.englishName}`
+      : `${surah.number}. ${surah.englishName}${item.ayah ? ` : ${item.ayah}` : ''}`;
+    const meta = document.createElement('span');
+    meta.className = 'jump-suggestion-meta';
+    meta.textContent = `${surah.name} · ${surah.numberOfAyahs} ayahs`;
+    button.append(main, meta);
+    button.addEventListener('mousedown', (event) => event.preventDefault());
+    button.addEventListener('click', () => jumpToTarget(item));
+    elements.jumpSuggestions.append(button);
+  });
+  const show = jumpSuggestionItems.length > 0;
+  elements.jumpSuggestions.hidden = !show;
+  elements.goToAyahInput.setAttribute('aria-expanded', String(show));
+}
+
+function setJumpActive(index) {
+  if (!jumpSuggestionItems.length) return;
+  jumpActiveIndex = (index + jumpSuggestionItems.length) % jumpSuggestionItems.length;
+  elements.jumpSuggestions.querySelectorAll('.jump-suggestion').forEach((el, i) => {
+    el.classList.toggle('active', i === jumpActiveIndex);
+    el.setAttribute('aria-selected', String(i === jumpActiveIndex));
+  });
+  elements.goToAyahInput.setAttribute('aria-activedescendant', `jumpSuggestion-${jumpActiveIndex}`);
+}
+
+function jumpToTarget(target) {
+  if (!target || target.error) return;
+  hideJumpSuggestions();
+  if (elements.goToAyahInput) elements.goToAyahInput.value = '';
+  if (elements.goToAyahHint) elements.goToAyahHint.textContent = '';
+  if (state.currentSurah && state.currentSurah.number === target.surah && state.ayahs.length) {
+    highlightAyah(target.ayah || 1);
+    updateReadingProgress(target.ayah || 1);
+    return;
+  }
+  openSurah(target.surah, target.ayah || null);
+}
+
 function handleGoToAyah(event) {
   event.preventDefault();
-  if (!state.currentSurah) return;
-  const count = state.currentSurah.numberOfAyahs;
-  const value = Number(elements.goToAyahInput.value);
-  if (!Number.isInteger(value) || value < 1 || value > count) {
-    elements.goToAyahHint.textContent = `Enter 1–${count}`;
+  const suggestionsOpen = elements.jumpSuggestions && !elements.jumpSuggestions.hidden;
+  if (suggestionsOpen && jumpActiveIndex >= 0 && jumpSuggestionItems[jumpActiveIndex]) {
+    jumpToTarget(jumpSuggestionItems[jumpActiveIndex]);
+    return;
+  }
+  const target = parseJumpQuery(elements.goToAyahInput.value);
+  if (!target || target.error) {
+    elements.goToAyahHint.textContent = target && target.error
+      ? target.error
+      : 'Type like 9:118 or Taubah 118';
     elements.goToAyahForm.classList.remove('shake');
     // Restart the shake animation even on repeated invalid submits.
     void elements.goToAyahForm.offsetWidth;
@@ -1723,9 +1977,24 @@ function handleGoToAyah(event) {
     elements.goToAyahInput.select();
     return;
   }
-  elements.goToAyahHint.textContent = '';
-  highlightAyah(value);
-  updateReadingProgress(value);
+  jumpToTarget(target);
+}
+
+function handleJumpInput() {
+  if (elements.goToAyahHint) elements.goToAyahHint.textContent = '';
+  renderJumpSuggestions();
+}
+
+function handleJumpKeydown(event) {
+  if (event.key === 'Escape') {
+    hideJumpSuggestions();
+    return;
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  if (!jumpSuggestionItems.length) renderJumpSuggestions();
+  if (!jumpSuggestionItems.length) return;
+  event.preventDefault();
+  setJumpActive(jumpActiveIndex + (event.key === 'ArrowDown' ? 1 : -1));
 }
 
 function keyboardAyahIndex() {
@@ -6042,6 +6311,14 @@ function installEventListeners() {
   if (elements.randomAyahButton) elements.randomAyahButton.addEventListener('click', openRandomAyah);
   if (elements.exportBookmarksButton) elements.exportBookmarksButton.addEventListener('click', downloadBookmarks);
   if (elements.goToAyahForm) elements.goToAyahForm.addEventListener('submit', handleGoToAyah);
+  if (elements.goToAyahInput) {
+    elements.goToAyahInput.addEventListener('input', handleJumpInput);
+    elements.goToAyahInput.addEventListener('focus', renderJumpSuggestions);
+    elements.goToAyahInput.addEventListener('keydown', handleJumpKeydown);
+    elements.goToAyahInput.addEventListener('blur', () => {
+      window.setTimeout(hideJumpSuggestions, 150);
+    });
+  }
   document.addEventListener('keydown', handleReaderKeys);
   window.addEventListener('hashchange', openDeepLinkIfAny);
   document.addEventListener('click', (event) => {
