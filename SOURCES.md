@@ -216,3 +216,30 @@ Verified live against the Quran.com API v4 before building:
   stale-while-revalidate for AlQuran Cloud), and audio
   (`alquran-audio-v1`, filled only by the explicit Download audio
   button; audio hosts are cache-first reads, never auto-stored).
+
+## Addendum 5 (Dec 10) — Indo-Pak Hafizi page boundaries; mushaf=6 re-checked
+
+- **Quran.com `mushaf=6` is NOT Indo-Pak pagination — re-verified
+  live.** `verses/by_chapter/{1,2,9,114}` and `verses/by_page/{1,2,3,
+  21,22,206,282,586,604}` with `mushaf` = 1..7 (and `mushaf_id=6`)
+  all return identical Madani line/page numbers (114 ends on page
+  604; `by_page/605` and `by_page/610` 404). The `mushaf` parameter
+  changes only word text. (9:118-122 sits on Madani page 206 and on
+  equranschool page 207 — a coincidence of the two 15-line layouts,
+  not an offset that holds: Al-Baqarah starts Madani p.2 / Hafizi
+  p.2 / equranschool p.3, and An-Nas ends Madani p.604 / Hafizi
+  p.610 / equranschool p.611.)
+- **Hafizi boundaries embedded instead.** The 15-line Hafizi print
+  has 610 text pages (Al-Fatiha p.1, An-Nas ends p.610), each page
+  ending at an ayah; printed copies and equranschool number them
+  +1 (title page), giving 611. The first ayah of every Hafizi page
+  was taken from AmalKit's published 15-line Quran para index
+  (amalkit.com/15-line-quran/para-1..30, rebuilt from the Imdadia
+  Hafezi print) and machine-validated: all 610 pages present,
+  perfectly contiguous, 9:118-122 = Hafizi p.206 = equranschool
+  p.207. Embedded as `HAFIZI_PAGE_STARTS` in app.js; each exact
+  page's words are balanced across its 15 lines in the browser
+  (line breaks within a page are set by the app; page starts/ends
+  are the print's). QUL's "Indopak 15 lines layout (Qudratullah)"
+  JSON would give exact line breaks too, but its download requires
+  a QUL account sign-in.

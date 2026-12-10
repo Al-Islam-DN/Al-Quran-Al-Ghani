@@ -364,16 +364,19 @@ function readScriptSetting() {
 //   returns a verified `line_number` (1..15) and `page_number` (1..604)
 //   for every word (verses/by_chapter and verses/by_page, checked
 //   live), so each page is rendered with its real printed lines.
-// - indopak:   Indo-Pak 15-line, OUR OWN TYPESETTING. The same API was
-//   checked live for Indo-Pak pagination: every `mushaf` id (1..7)
-//   returns the SAME Madani page/line numbers (only the word text
-//   changes to text_indopak), and no Indo-Pak page data exists — so
-//   the Indo-Pak script is typeset in the browser into pages of
-//   exactly 15 lines, with breaks computed by this app.
+// - indopak:   Indo-Pak 15-line, the Hafizi print layout (610 text
+//   pages, every page ending at an ayah) with equranschool page
+//   numbering (Hafizi page + 1, so 611 pages with the title page;
+//   e.g. 9:118-122 is page 207). The Quran.com API has NO Indo-Pak
+//   pagination — every `mushaf` id returns the same Madani line/page
+//   numbers (re-verified live 2026-12-10) — so the Hafizi page
+//   boundaries are embedded below (HAFIZI_PAGE_STARTS, checked
+//   against the published Hafizi page index) and the words of each
+//   exact page are set into its 15 lines in the browser.
 const MUSHAFS = [
   { id: 'regular', label: 'Regular', blurb: 'The familiar scrolling list of ayahs, with translation and audio for each ayah.' },
   { id: 'uthmani15', label: 'Uthmani — 15-line', blurb: 'The printed Madani mushaf, page by page — real 15-line pages (604 pages), in the Uthmani script.' },
-  { id: 'indopak', label: 'Indo-Pak — 15-line', blurb: 'Indo-Pak (Nastaliq) script in our own 15-line typesetting — up to 15 lines a page, every page ending at an ayah, set by this app.' }
+  { id: 'indopak', label: 'Indo-Pak — 15-line', blurb: 'Indo-Pak — 15-line (Hafizi print, 611 pages, same layout as equranschool)' }
 ];
 
 function readMushafSetting() {
@@ -391,9 +394,9 @@ function readTafsirSetting() {
 
 function readEchoLevelSetting() {
   const raw = storageGet(ECHO_LEVEL_KEY);
-  if (raw === null) return 35;
+  if (raw === null) return 1;
   const value = Number(raw);
-  return Number.isFinite(value) && value >= 0 && value <= 100 ? value : 35;
+  return Number.isFinite(value) && value >= 0 && value <= 300 ? value : 1;
 }
 
 function readTranslationSetting() {
@@ -513,14 +516,12 @@ const state = {
   // Mushaf word data (same Quran.com payload as word-by-word — it also
   // carries per-word line/page numbers and per-verse juz): the 15-line
   // modes load it through ensureWordData even when word-by-word is off.
-  // `juz` maps surahNumber -> Map(ayahNumber -> juzNumber). `indopakSet`
-  // caches the Indo-Pak typesetting for the open surah.
+  // `juz` maps surahNumber -> Map(ayahNumber -> juzNumber).
   mushafData: {
     loading: false,
     failed: new Set(),
     juz: new Map()
   },
-  indopakSet: null,
   // Bookmarks collection ({ surah, ayah, note, created_at }) — the
   // last-read star keeps its old meaning too; see the bookmarks section.
   bookmarks: [],
@@ -1597,7 +1598,7 @@ async function handlePageJump(event) {
   event.preventDefault();
   if (!isPageMode()) return;
   const groups = pageGroups();
-  const max = state.mushaf === 'indopak' ? groups.length : 604;
+  const max = state.mushaf === 'indopak' ? INDOPAK_DISPLAY_TOTAL : 604;
   const raw = Number(elements.pageJumpInput.value);
   if (!Number.isFinite(raw)) {
     elements.pageJumpHint.textContent = `Enter 1–${max}`;
@@ -1607,7 +1608,16 @@ async function handlePageJump(event) {
   elements.pageJumpInput.value = String(page);
   elements.pageJumpHint.textContent = '';
   if (state.mushaf === 'indopak') {
-    goToPage(page - 1);
+    // Equranschool numbering: display page N is Hafizi page N-1
+    // (page 1 is the title page, so it lands on Al-Fatiha).
+    const hafiziPage = Math.max(1, page - 1);
+    const localIndex = groups.findIndex((group) => group.page === hafiziPage);
+    if (localIndex >= 0) {
+      goToPage(localIndex);
+      return;
+    }
+    const start = HAFIZI_STARTS[hafiziPage - 1];
+    if (start) openSurah(start.surah, start.ayah);
     return;
   }
   const localIndex = groups.findIndex((group) => group.page === page);
@@ -1928,9 +1938,10 @@ function applyScript() {
 }
 
 // The two 15-line mushaf modes: Uthmani renders the real Madani pages
-// (per-word line data from the Quran.com API); Indo-Pak renders our own
-// 15-line typesetting of the Indo-Pak script. Both are paged: one page
-// at a time, positioned by state.pageIndex into pageGroups().
+// (per-word line data from the Quran.com API); Indo-Pak renders the
+// Hafizi print's exact pages (embedded boundaries, equranschool
+// numbering) in the Indo-Pak script. Both are paged: one page at a
+// time, positioned by state.pageIndex into pageGroups().
 function isMushafMode() {
   return state.mushaf === 'uthmani15' || state.mushaf === 'indopak';
 }
@@ -1939,21 +1950,97 @@ function isPageMode() {
   return isMushafMode();
 }
 
+/* --- Indo-Pak Hafizi page boundaries ---
+   The first ayah of every page of the 15-line Hafizi print (610
+   text pages; page 1 is Al-Fatiha, page 610 ends at 114:6), as
+   "surah:ayah" starts. Displayed with equranschool numbering
+   (Hafizi page + 1 = 611 pages counting the title page), so
+   9:118-122 reads "Page 207 of 611" exactly as on equranschool.
+   Boundaries checked against the published Hafizi page index
+   (AmalKit's 15-line Quran para tables, rebuilt from the Imdadia
+   print; see SOURCES.md) and validated for contiguity: every page
+   starts where the previous ended, each page ending at an ayah. */
+const HAFIZI_PAGE_STARTS =
+    '1:1,2:1,2:5,2:16,2:24,2:30,2:38,2:49,2:58,2:62,2:70,2:77,2:84,2:89,2:94,2:102,2:106,2:113,2:120,'
+  + '2:127,2:135,2:142,2:147,2:157,2:165,2:173,2:178,2:185,2:188,2:194,2:198,2:204,2:212,2:216,2:220,'
+  + '2:225,2:230,2:233,2:236,2:243,2:248,2:253,2:257,2:260,2:265,2:270,2:275,2:282,2:283,3:1,3:9,'
+  + '3:16,3:23,3:30,3:38,3:46,3:54,3:63,3:71,3:78,3:84,3:92,3:101,3:109,3:116,3:122,3:133,3:141,'
+  + '3:148,3:154,3:158,3:166,3:174,3:181,3:187,3:194,4:1,4:6,4:11,4:13,4:19,4:24,4:29,4:35,4:42,4:47,'
+  + '4:55,4:61,4:69,4:76,4:81,4:88,4:92,4:96,4:102,4:106,4:114,4:122,4:128,4:135,4:141,4:148,4:155,'
+  + '4:163,4:171,4:176,5:3,5:6,5:10,5:14,5:18,5:24,5:32,5:37,5:42,5:46,5:51,5:57,5:64,5:69,5:76,5:83,'
+  + '5:90,5:96,5:104,5:109,5:114,6:1,6:9,6:19,6:27,6:35,6:44,6:52,6:59,6:68,6:73,6:82,6:91,6:95,'
+  + '6:102,6:111,6:119,6:125,6:131,6:138,6:143,6:147,6:152,6:158,7:1,7:12,7:23,7:31,7:38,7:44,7:52,'
+  + '7:58,7:68,7:74,7:82,7:88,7:96,7:105,7:122,7:131,7:138,7:144,7:150,7:156,7:160,7:164,7:171,7:179,'
+  + '7:188,7:196,8:1,8:9,8:17,8:26,8:34,8:41,8:46,8:53,8:62,8:70,9:1,9:7,9:14,9:21,9:27,9:32,9:37,'
+  + '9:42,9:48,9:55,9:62,9:69,9:73,9:80,9:87,9:94,9:100,9:107,9:112,9:118,9:123,10:1,10:7,10:15,'
+  + '10:21,10:26,10:34,10:42,10:53,10:62,10:71,10:79,10:89,10:98,10:107,11:6,11:13,11:20,11:29,11:38,'
+  + '11:46,11:54,11:63,11:73,11:82,11:89,11:98,11:109,11:118,12:5,12:15,12:23,12:31,12:38,12:44,'
+  + '12:53,12:64,12:70,12:79,12:87,12:96,12:103,13:1,13:6,13:14,13:18,13:27,13:34,13:42,14:6,14:11,'
+  + '14:21,14:27,14:36,14:44,15:2,15:19,15:34,15:53,15:73,15:91,16:7,16:15,16:27,16:35,16:43,16:55,'
+  + '16:65,16:73,16:80,16:88,16:94,16:103,16:112,16:119,17:1,17:8,17:18,17:30,17:41,17:52,17:61,'
+  + '17:70,17:81,17:93,17:101,18:1,18:12,18:19,18:23,18:30,18:39,18:48,18:55,18:63,18:75,18:84,18:97,'
+  + '18:110,19:12,19:26,19:39,19:52,19:64,19:76,19:96,20:13,20:39,20:52,20:66,20:77,20:87,20:98,'
+  + '20:114,20:127,21:1,21:12,21:25,21:36,21:46,21:58,21:73,21:82,21:91,21:103,22:2,22:7,22:16,22:24,'
+  + '22:31,22:38,22:47,22:56,22:65,22:73,23:1,23:18,23:28,23:43,23:59,23:75,23:90,23:105,24:1,24:8,'
+  + '24:19,24:27,24:32,24:37,24:44,24:54,24:59,24:62,25:3,25:12,25:21,25:33,25:45,25:58,25:69,26:5,'
+  + '26:24,26:44,26:65,26:91,26:118,26:143,26:167,26:190,26:216,27:6,27:17,27:27,27:40,27:47,27:60,'
+  + '27:67,27:80,27:89,28:6,28:14,28:21,28:29,28:36,28:44,28:51,28:60,28:71,28:78,28:85,29:6,29:14,'
+  + '29:22,29:29,29:37,29:45,29:53,29:64,30:6,30:16,30:25,30:33,30:42,30:50,30:59,31:11,31:19,31:28,'
+  + '32:1,32:11,32:21,33:1,33:7,33:16,33:23,33:31,33:36,33:44,33:51,33:55,33:63,34:1,34:8,34:15,'
+  + '34:23,34:33,34:41,34:49,35:4,35:12,35:19,35:30,35:38,35:44,36:10,36:22,36:38,36:53,36:71,37:4,'
+  + '37:30,37:57,37:83,37:108,37:134,37:161,38:4,38:19,38:28,38:44,38:63,38:83,39:6,39:11,39:22,'
+  + '39:32,39:41,39:48,39:57,39:68,39:75,40:8,40:17,40:26,40:33,40:41,40:50,40:59,40:67,40:78,41:1,'
+  + '41:12,41:21,41:29,41:39,41:47,42:1,42:11,42:16,42:23,42:32,42:44,42:52,43:12,43:24,43:36,43:50,'
+  + '43:64,43:80,44:5,44:27,44:49,45:7,45:18,45:27,46:1,46:9,46:16,46:23,46:30,47:2,47:12,47:19,'
+  + '47:30,48:1,48:10,48:16,48:24,48:29,49:5,49:12,50:1,50:16,50:35,51:7,51:31,51:51,52:15,52:32,'
+  + '53:1,53:26,53:40,54:4,54:25,54:45,55:14,55:39,55:67,56:17,56:52,56:77,57:4,57:11,57:18,57:25,'
+  + '58:1,58:7,58:12,58:21,59:4,59:10,59:17,60:1,60:5,60:11,61:5,61:14,62:7,63:4,64:1,64:9,65:1,65:6,'
+  + '66:1,66:7,67:1,67:11,67:23,68:7,68:32,68:49,69:13,69:35,70:5,70:32,71:3,71:19,72:2,72:15,72:28,'
+  + '73:16,74:1,74:31,74:50,75:15,76:1,76:15,76:31,77:26,78:1,78:28,79:9,79:39,80:21,81:8,82:6,83:11,'
+  + '83:34,84:22,85:14,87:1,88:8,89:10,90:1,91:6,92:19,95:1,96:18,98:7,100:9,103:1,106:1,109:3,113:1';
+const HAFIZI_STARTS = HAFIZI_PAGE_STARTS.split(',').map((pair) => {
+  const [surah, ayah] = pair.split(':').map(Number);
+  return { surah, ayah };
+});
+const HAFIZI_TOTAL_PAGES = HAFIZI_STARTS.length; // 610 text pages
+const INDOPAK_DISPLAY_TOTAL = HAFIZI_TOTAL_PAGES + 1; // 611 with title page
+
+// Hafizi page (1..610) containing an ayah.
+function hafiziPageForAyah(surahNumber, ayahNumber) {
+  let lo = 0;
+  let hi = HAFIZI_STARTS.length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const start = HAFIZI_STARTS[mid];
+    if (start.surah < surahNumber
+      || (start.surah === surahNumber && start.ayah <= ayahNumber)) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return lo + 1;
+}
+
 function pageGroups() {
   if (state.mushaf === 'indopak') {
-    // Groups are the typeset pages; a page's entries are the ayahs
-    // whose first word lands on it (an ayah crossing a page boundary
-    // is entered under its starting page, like the Madani grouping).
-    const set = indopakTypeset();
-    if (!set || !set.pages.length) {
-      return [{ page: 1, entries: state.ayahs.map((ayah, index) => ({ ayah, index })) }];
-    }
-    return set.pages.map((page, pageIndex) => ({
-      page: pageIndex + 1,
-      entries: state.ayahs
-        .map((ayah, index) => ({ ayah, index }))
-        .filter(({ index }) => set.ayahStartPage.get(index) === pageIndex)
-    }));
+    // Groups are the exact Hafizi pages holding this surah's ayahs
+    // (group.page is the Hafizi page; the label adds 1 for
+    // equranschool numbering). A page shared with the previous or
+    // next surah shows this surah's ayahs on it, as in Uthmani mode.
+    const groups = [];
+    let current = null;
+    state.ayahs.forEach((ayah, index) => {
+      const page = state.currentSurah
+        ? hafiziPageForAyah(state.currentSurah.number, ayah.numberInSurah)
+        : 1;
+      if (!current || current.page !== page) {
+        current = { page, entries: [] };
+        groups.push(current);
+      }
+      current.entries.push({ ayah, index });
+    });
+    return groups.length ? groups : [{ page: 1, entries: [] }];
   }
   const groups = [];
   let current = null;
@@ -1983,7 +2070,7 @@ function updatePageNav() {
   if (elements.pageJumpForm) {
     elements.pageJumpForm.hidden = !isPageMode();
     if (isPageMode() && elements.pageJumpInput) {
-      const max = state.mushaf === 'indopak' ? pageGroups().length : 604;
+      const max = state.mushaf === 'indopak' ? INDOPAK_DISPLAY_TOTAL : 604;
       elements.pageJumpInput.max = String(max);
       elements.pageJumpInput.placeholder = `Page 1–${max}`;
     }
@@ -1996,7 +2083,7 @@ function updatePageNav() {
   const index = Math.min(Math.max(0, state.pageIndex), groups.length - 1);
   const group = groups[index];
   const label = state.mushaf === 'indopak'
-    ? (groups.length ? `Page ${index + 1} of ${groups.length}` : '')
+    ? (group && Number.isFinite(group.page) ? `Page ${group.page + 1} of ${INDOPAK_DISPLAY_TOTAL}` : '')
     : (group && Number.isFinite(group.page) ? `Page ${group.page} of 604` : '');
   navs.forEach((nav) => {
     nav.hidden = false;
@@ -2037,7 +2124,6 @@ function showPageContaining(ayahNumber) {
 function setMushaf(id) {
   if (!MUSHAFS.some((mushaf) => mushaf.id === id)) return;
   state.mushaf = id;
-  state.indopakSet = null;
   state.script = id === 'indopak' ? 'indopak' : 'uthmani';
   storageSet(MUSHAF_KEY, id);
   storageSet(SCRIPT_KEY, state.script);
@@ -2138,14 +2224,13 @@ function uthmaniPageItems(pageNumber) {
   return items;
 }
 
-/* --- Indo-Pak typesetting (our own 15 liners) ---
-   Greedy line breaking over the surah's word sequence: words are
-   measured (canvas measureText in the mushaf typeface where
-   available, a character estimate otherwise) and packed into lines
-   of the page's inner width; lines are then paged 15 at a time. The
-   result is deterministic for a given surah + font size + width, and
-   is recomputed when any of those change (the cache key carries all
-   three, plus whether API word text was available). */
+/* --- Indo-Pak line setting (exact Hafizi pages) ---
+   Page boundaries are the print's own (HAFIZI_PAGE_STARTS); inside
+   a page, its words are measured (canvas measureText in the mushaf
+   typeface where available, a character estimate otherwise) and
+   balanced across the page's 15 lines, so the page starts and ends
+   exactly where the printed page does and every page ends at an
+   ayah. */
 
 const MUSHAF_FALLBACK_LINE_WIDTH = 940;
 let mushafMeasureCanvas = null;
@@ -2184,100 +2269,67 @@ function mushafLineWidthPx() {
   return MUSHAF_FALLBACK_LINE_WIDTH;
 }
 
-function indopakTypeset() {
-  if (!state.currentSurah || !state.ayahs.length) return null;
-  state.ayahs.forEach((ayah) => ensureAyahPairs(ayah));
+// The 15 lines of one Hafizi page: the page's word items (this
+// surah's ayahs on it) balanced across exactly 15 lines by measured
+// width — contiguous chunks minimizing the widest line, like the
+// printed page's even lines. Ayah-end markers ride with their ayah.
+function indopakPageLines(group) {
+  const entries = group ? group.entries : [];
   const fontPx = 2.21 * state.fontScale * 16;
-  const lineWidth = mushafLineWidthPx();
-  const key = `${state.currentSurah.number}|${state.fontScale}|${lineWidth}|${state.wbw.cache.has(state.currentSurah.number) ? 'api' : 'raw'}`;
-  if (state.indopakSet && state.indopakSet.key === key) return state.indopakSet;
-
   const spaceWidth = measureWordPx(' ', fontPx);
-  // Pages hold at most 15 lines and END AT AN AYAH BOUNDARY: an ayah
-  // that would split across the page break is moved whole to the next
-  // page (the page it leaves may end a little short). Only an ayah
-  // longer than a full page by itself still splits. (Uthmani mode is
-  // untouched — it keeps the real Madani page breaks.)
-  const pages = [];
-  let pageLines = [];
-  let line = [];
-  let used = 0;
-  const pushLine = () => {
-    pageLines.push(line);
-    line = [];
-    used = 0;
-    if (pageLines.length >= 15) {
-      pages.push({ lines: pageLines });
-      pageLines = [];
-    }
-  };
-  const endPage = () => {
-    if (line.length) { pageLines.push(line); line = []; used = 0; }
-    if (pageLines.length) { pages.push({ lines: pageLines }); pageLines = []; }
-  };
-  const addItem = (item, width) => {
-    if (line.length && used + spaceWidth + width > lineWidth) pushLine();
-    used += (line.length ? spaceWidth : 0) + width;
-    line.push(item);
-  };
-  const ayahLineCount = (items) => {
-    let count = 1;
-    let widthUsed = 0;
-    items.forEach(({ width }) => {
-      if (widthUsed && widthUsed + spaceWidth + width > lineWidth) {
-        count++;
-        widthUsed = width;
-      } else {
-        widthUsed += (widthUsed ? spaceWidth : 0) + width;
-      }
+  const items = [];
+  entries.forEach(({ ayah, index: ayahIndex }) => {
+    ensureAyahPairs(ayah);
+    mushafSpanTexts(ayah).forEach((text, wordIndex) => {
+      items.push({
+        item: { ayahIndex, wordIndex, marker: false },
+        width: measureWordPx(text, fontPx)
+      });
     });
-    return count;
-  };
-
-  state.ayahs.forEach((ayah, ayahIndex) => {
-    const texts = mushafSpanTexts(ayah);
-    const items = texts.map((text, wordIndex) => ({
-      item: { ayahIndex, wordIndex, marker: false },
-      width: measureWordPx(text, fontPx)
-    }));
     const markerText = `﴿${toArabicDigits(ayah.numberInSurah)}﴾`;
     items.push({
       item: { ayahIndex, wordIndex: -1, marker: true },
       width: measureWordPx(markerText, fontPx)
     });
-
-    const snapshot = {
-      pages: pages.length,
-      pageLines: pageLines.slice(),
-      line: line.slice(),
-      used
-    };
-    const pageWasEmpty = !pageLines.length && !line.length;
-    items.forEach(({ item, width }) => addItem(item, width));
-    const splitAcrossPages = pages.length > snapshot.pages
-      && (line.length > 0 || pageLines.length > 0);
-    if (splitAcrossPages && !pageWasEmpty && ayahLineCount(items) <= 15) {
-      // Roll back and start this ayah on a fresh page instead.
-      pages.length = snapshot.pages;
-      pageLines = snapshot.pageLines;
-      line = snapshot.line;
-      used = snapshot.used;
-      endPage();
-      items.forEach(({ item, width }) => addItem(item, width));
-    }
   });
-  endPage();
-  if (!pages.length) pages.push({ lines: [] });
-  const ayahStartPage = new Map();
-  pages.forEach((page, pageIndex) => {
-    page.lines.forEach((pageLine) => {
-      pageLine.forEach((item) => {
-        if (!ayahStartPage.has(item.ayahIndex)) ayahStartPage.set(item.ayahIndex, pageIndex);
-      });
+  const lines = Array.from({ length: 15 }, () => []);
+  if (!items.length) return lines;
+  const lineCount = Math.min(15, items.length);
+  const totalWidth = items.reduce((sum, entry) => sum + entry.width + spaceWidth, 0);
+  // Smallest capacity that still fits the items in lineCount lines.
+  let lo = Math.max(...items.map((entry) => entry.width));
+  let hi = totalWidth;
+  const fits = (capacity) => {
+    let usedLines = 1;
+    let used = 0;
+    items.forEach(({ width }) => {
+      const add = (used ? spaceWidth : 0) + width;
+      if (used && used + add > capacity) {
+        usedLines += 1;
+        used = width;
+      } else {
+        used += add;
+      }
     });
+    return usedLines <= lineCount;
+  };
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) hi = mid; else lo = mid;
+  }
+  let lineIndex = 0;
+  let used = 0;
+  items.forEach(({ item, width }) => {
+    const add = (used ? spaceWidth : 0) + width;
+    if (used && used + add > hi && lineIndex < lineCount - 1) {
+      lineIndex += 1;
+      used = width;
+    } else {
+      used += add;
+    }
+    lines[lineIndex].push(item);
   });
-  state.indopakSet = { key, pages, ayahStartPage };
-  return state.indopakSet;
+  return lines;
 }
 
 // All rendered .word spans belonging to an ayah, in word order — the
@@ -2338,10 +2390,14 @@ function renderMushafAyahs() {
   let pageLabel;
   let juzNumber = null;
   if (state.mushaf === 'indopak') {
-    const set = indopakTypeset();
-    const setPage = set ? set.pages[groupIndex] : null;
-    lineItems = setPage ? setPage.lines.slice() : [];
-    pageLabel = `Page ${groupIndex + 1} of ${groups.length}`;
+    lineItems = indopakPageLines(group);
+    pageLabel = group && Number.isFinite(group.page)
+      ? `Page ${group.page + 1} of ${INDOPAK_DISPLAY_TOTAL}` : '';
+    const juzMap = state.mushafData.juz.get(surah.number);
+    const firstEntry = group && group.entries[0];
+    if (juzMap && firstEntry) {
+      juzNumber = juzMap.get(firstEntry.ayah.numberInSurah) || null;
+    }
   } else {
     const items = uthmaniPageItems(group ? group.page : null);
     lineItems = Array.from({ length: 15 }, () => []);
@@ -2366,7 +2422,9 @@ function renderMushafAyahs() {
 
   const page = document.createElement('div');
   page.className = 'mushaf-page';
-  if (group && Number.isFinite(group.page)) page.dataset.page = String(group.page);
+  if (group && Number.isFinite(group.page)) {
+    page.dataset.page = String(state.mushaf === 'indopak' ? group.page + 1 : group.page);
+  }
 
   const head = document.createElement('div');
   head.className = 'mushaf-page-head';
@@ -3431,8 +3489,36 @@ function handlePlayerError(player) {
    Reciters without a verified EveryAyah source (Ibrahim Akhdar) keep
    the honest per-reciter fallback note and plain playback. */
 
+// Echo strength runs 0-300% (default 1%). Up to 100% the wet gain
+// scales as before; past 100% it keeps rising but compressed, the
+// feedback/delay taps deepen, and the dry signal pulls back a
+// little — strong hall without feedback blowup or clipping (a
+// compressor also guards the output where available).
 function echoWetValue() {
-  return (state.echo.level / 100) * 0.9;
+  const level = state.echo.level;
+  if (level <= 100) return (level / 100) * 0.9;
+  return 0.9 + ((level - 100) / 200) * 0.9;
+}
+
+function echoFeedbackValue() {
+  return 0.16 + (state.echo.level / 300) * 0.29;
+}
+
+function echoDelayGainValue() {
+  return 0.1 + (state.echo.level / 300) * 0.25;
+}
+
+function echoDryValue() {
+  const over = Math.max(0, state.echo.level - 100) / 200;
+  return 1 - over * 0.3;
+}
+
+function applyEchoLevel() {
+  if (!state.echo.nodes) return;
+  state.echo.nodes.wetGain.gain.value = echoWetValue();
+  state.echo.nodes.feedback.gain.value = echoFeedbackValue();
+  state.echo.nodes.delayGain.gain.value = echoDelayGainValue();
+  state.echo.nodes.dryGain.gain.value = echoDryValue();
 }
 
 function makeImpulseResponse(ctx, durationSeconds, decay) {
@@ -3462,7 +3548,7 @@ function ensureEchoGraph() {
     const ctx = new AudioContextCtor();
     const source = ctx.createMediaElementSource(elements.echoPlayer);
     const dryGain = ctx.createGain();
-    dryGain.gain.value = 1;
+    dryGain.gain.value = echoDryValue();
     const convolver = ctx.createConvolver();
     convolver.buffer = makeImpulseResponse(ctx, 3.5, 2.6);
     const lowpass = ctx.createBiquadFilter();
@@ -3473,24 +3559,29 @@ function ensureEchoGraph() {
     const delay = ctx.createDelay(1);
     delay.delayTime.value = 0.11;
     const feedback = ctx.createGain();
-    feedback.gain.value = 0.16;
+    feedback.gain.value = echoFeedbackValue();
     const delayGain = ctx.createGain();
-    delayGain.gain.value = 0.1;
+    delayGain.gain.value = echoDelayGainValue();
 
+    const output = typeof ctx.createDynamicsCompressor === 'function'
+      ? ctx.createDynamicsCompressor()
+      : null;
+    if (output) output.connect(ctx.destination);
+    const destination = output || ctx.destination;
     source.connect(dryGain);
-    dryGain.connect(ctx.destination);
+    dryGain.connect(destination);
     source.connect(convolver);
     convolver.connect(lowpass);
     lowpass.connect(wetGain);
-    wetGain.connect(ctx.destination);
+    wetGain.connect(destination);
     source.connect(delay);
     delay.connect(feedback);
     feedback.connect(delay);
     delay.connect(delayGain);
-    delayGain.connect(ctx.destination);
+    delayGain.connect(destination);
 
     state.echo.ctx = ctx;
-    state.echo.nodes = { source, dryGain, convolver, lowpass, wetGain, delay, feedback, delayGain };
+    state.echo.nodes = { source, dryGain, convolver, lowpass, wetGain, delay, feedback, delayGain, output };
     return true;
   } catch (error) {
     state.echo.ctx = null;
@@ -3590,12 +3681,10 @@ function handleEchoToggle() {
 function handleEchoLevel() {
   const value = Number(elements.echoLevel.value);
   if (!Number.isFinite(value)) return;
-  state.echo.level = Math.min(100, Math.max(0, value));
+  state.echo.level = Math.min(300, Math.max(0, value));
   storageSet(ECHO_LEVEL_KEY, String(state.echo.level));
   elements.echoLevelValue.textContent = `${state.echo.level}%`;
-  if (state.echo.nodes) {
-    state.echo.nodes.wetGain.gain.value = echoWetValue();
-  }
+  applyEchoLevel();
 }
 
 function handleReciterChange() {
@@ -6235,12 +6324,11 @@ function init() {
   updatePlaybackUi();
   loadSurahs();
   loadPrayerTimes();
-  // The Indo-Pak typesetting measures words in the Nastaliq typeface;
-  // once the real webfont arrives, re-typeset so the breaks use true
-  // widths instead of the fallback font's.
+  // The Indo-Pak line setting measures words in the Nastaliq
+  // typeface; once the real webfont arrives, re-set the lines so
+  // they use true widths instead of the fallback font's.
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => {
-      state.indopakSet = null;
       if (state.mushaf === 'indopak' && state.currentSurah && state.ayahs.length) {
         renderAyahs();
       }
