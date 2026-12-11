@@ -85,6 +85,31 @@ To point the site at a different Supabase project instead:
 3. Replace the `SUPABASE_URL` and `SUPABASE_ANON_KEY` constants at the top of `app.js` with the new project's URL and public anon key.
 
 If either constant is emptied, the account panel simply explains that accounts are being set up, and the rest of the site works as normal.
+## Muslim AI popup
+
+A floating **Muslim AI** assistant (bottom-left) answers with cited sources:
+Quran verses, tafsir, word-by-word meanings, hadith, surah information, the
+99 Names of Allah, and the verse of the day. It works immediately with no
+key in **source-backed mode** via the ConnectorBay Quran REST API
+(`https://quran.connectorbay.com/v1/tools/<tool>`), rendering the returned
+Quran/Hadith/tafsir text with references — reference only, never fatwa.
+
+Optionally, general conversational questions can be answered by **Akhi.ai**
+(adab-first Muslim AI, model `akhi-chat`) through the Vercel serverless
+function `api/muslim-ai.js`. To enable it:
+
+1. Create an Akhi.ai account and generate an API key (free beta currently
+   includes an allowance — 500 requests + 10 realtime minutes — then it
+   becomes usage-based/paid, so watch usage).
+2. In Vercel project settings → Environment Variables, add
+   `AKHI_API_KEY` with that key. **Never** put the key in this repo or in
+   client code, and never paste it into chat.
+3. Redeploy. The popup status line switches to "Akhi Muslim AI"; exact
+   verse/tafsir/search questions still use cited source cards.
+
+Without the env var the function returns `503 {configured:false}` and the
+popup stays in source-backed mode automatically.
+
 ## If Any Mistakes Are Found Please Contact me with My Business details in my web, By Hovering Over the Made By Al-Islam MD Badge On the bottom right.
 
 # JAK For Checking Al-Islam MD's Quran Website!

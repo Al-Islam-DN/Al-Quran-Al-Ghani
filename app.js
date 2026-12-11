@@ -6594,8 +6594,598 @@ function populateSelects() {
   elements.tafsirToggle.checked = state.tafsirOn;
 }
 
+/* ------------------------------------------------------------------ */
+/* Al Ghani Muslim AI — floating popup assistant.                     */
+/* Source-backed mode (no key): ConnectorBay Quran REST returns       */
+/* cited Quran/Hadith/tafsir text; we render it, never invent it.     */
+/* Optional conversational mode: /api/muslim-ai (Akhi.ai) when the    */
+/* API key env var is set in Vercel. No key ever lives here.          */
+/* ------------------------------------------------------------------ */
+
+const MAI_CONNECTOR_BASE = 'https://quran.connectorbay.com/v1/tools';
+const MAI_CHAT_KEY = 'alquran_muslim_ai_chat';
+const MAI_SUGGESTIONS = [
+  'Show 9:118',
+  'Tafsir of Ayat al-Kursi',
+  'Verses about patience',
+  'Hadith about intentions',
+  'Verse of the day',
+  'Names of Allah'
+];
+const maiState = {
+  open: false,
+  busy: false,
+  configured: null, // null = unknown, true = Akhi, false = source mode
+  history: [], // { role: 'user'|'assistant', text }
+  els: {}
+};
+
+function maiEl(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function maiSaveChat() {
+  try {
+    storageSet(MAI_CHAT_KEY, JSON.stringify(maiState.history.slice(-30)));
+  } catch (error) { /* storage is best-effort */ }
+}
+
+function maiLoadChat() {
+  try {
+    const saved = JSON.parse(storageGet(MAI_CHAT_KEY) || '[]');
+    if (Array.isArray(saved)) {
+      maiState.history = saved.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string').slice(-30);
+    }
+  } catch (error) { maiState.history = []; }
+}
+
+function maiScrollToEnd() {
+  const box = maiState.els.messages;
+  if (box) box.scrollTop = box.scrollHeight;
+}
+
+function maiAddMessage(role, contentNode, plainText) {
+  const wrap = maiEl('div', `mai-msg mai-msg-${role}`);
+  if (role === 'assistant') {
+    const avatar = maiEl('span', 'mai-avatar', '☪');
+    avatar.setAttribute('aria-hidden', 'true');
+    wrap.appendChild(avatar);
+  }
+  const bubble = maiEl('div', 'mai-bubble');
+  if (typeof contentNode === 'string') bubble.textContent = contentNode;
+  else bubble.appendChild(contentNode);
+  wrap.appendChild(bubble);
+  maiState.els.messages.appendChild(wrap);
+  if (plainText != null) {
+    maiState.history.push({ role, text: String(plainText).slice(0, 4000) });
+    maiSaveChat();
+  }
+  maiScrollToEnd();
+  return wrap;
+}
+
+function maiSetStatus(text) {
+  if (maiState.els.status) maiState.els.status.textContent = text;
+}
+
+function maiModeStatus() {
+  if (maiState.configured === true) maiSetStatus('Akhi Muslim AI · cited sources for verses & hadith');
+  else if (maiState.configured === false) maiSetStatus('Source-backed mode · Quran & Hadith with references');
+  else maiSetStatus('Checking assistant…');
+}
+
+async function maiCheckConfigured() {
+  if (maiState.configured !== null) { maiModeStatus(); return; }
+  try {
+    const res = await maiFetchWithTimeout('/api/muslim-ai', { method: 'GET' }, 6000);
+    const data = await res.json().catch(() => ({}));
+    maiState.configured = Boolean(data && data.configured);
+  } catch (error) {
+    maiState.configured = false;
+  }
+  maiModeStatus();
+}
+
+function maiFetchWithTimeout(url, options, ms) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), ms || 15000) : null;
+  return fetch(url, Object.assign({}, options, controller ? { signal: controller.signal } : {}))
+    .finally(() => { if (timer) clearTimeout(timer); });
+}
+
+async function maiConnector(tool, body) {
+  const res = await maiFetchWithTimeout(`${MAI_CONNECTOR_BASE}/${tool}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {})
+  }, 20000);
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data || data.ok === false) {
+    throw new Error((data && data.error && data.error.message) || `Source request failed (${res.status})`);
+  }
+  return data;
+}
+
+/* ---------- answer card builders (textContent only: no raw HTML) --- */
+
+function maiCapText(parent, text, limit, className) {
+  const clean = String(text || '').trim();
+  const p = maiEl('p', className || 'mai-text');
+  if (clean.length <= limit) {
+    p.textContent = clean;
+    parent.appendChild(p);
+    return;
+  }
+  p.textContent = `${clean.slice(0, limit).trim()}…`;
+  const btn = maiEl('button', 'mai-more', 'Read more');
+  btn.type = 'button';
+  btn.addEventListener('click', () => {
+    const expanded = btn.dataset.expanded === '1';
+    p.textContent = expanded ? `${clean.slice(0, limit).trim()}…` : clean;
+    btn.textContent = expanded ? 'Read more' : 'Show less';
+    btn.dataset.expanded = expanded ? '' : '1';
+  });
+  parent.appendChild(p);
+  parent.appendChild(btn);
+}
+
+function maiOpenButton(surah, ayah) {
+  const btn = maiEl('button', 'mai-open-btn', `Open ${surah}:${ayah} in reader`);
+  btn.type = 'button';
+  btn.addEventListener('click', () => {
+    if (window.innerWidth < 640) maiToggle(false);
+    openSurah(surah, ayah);
+  });
+  return btn;
+}
+
+function maiCard(title) {
+  const card = maiEl('div', 'mai-card');
+  if (title) card.appendChild(maiEl('div', 'mai-card-title', title));
+  return card;
+}
+
+function maiVerseCard(data) {
+  const frag = document.createDocumentFragment();
+  const surah = data.surah || {};
+  const editions = data.editions || {};
+  const translator = Object.values(editions)[0] || 'Saheeh International';
+  (data.verses || []).slice(0, 10).forEach((verse) => {
+    const card = maiCard(`${verse.ref} · Surah ${surah.name || ''}${surah.name_arabic ? ` · ${surah.name_arabic}` : ''}`);
+    if (verse.arabic) {
+      const ar = maiEl('p', 'mai-arabic', verse.arabic);
+      ar.dir = 'rtl';
+      ar.lang = 'ar';
+      card.appendChild(ar);
+    }
+    const translation = verse['en.sahih'] || verse.translation || verse.text || '';
+    if (translation) maiCapText(card, translation, 700);
+    card.appendChild(maiEl('div', 'mai-cite', `Quran ${verse.ref} · translation: ${translator}`));
+    const parts = String(verse.ref).split(':').map(Number);
+    if (parts.length === 2 && parts.every(Number.isFinite)) card.appendChild(maiOpenButton(parts[0], parts[1]));
+    frag.appendChild(card);
+  });
+  return frag;
+}
+
+function maiSearchQuranCard(data, heading) {
+  const frag = document.createDocumentFragment();
+  frag.appendChild(maiEl('p', 'mai-text', heading || `Verses mentioning “${data.query}” (${data.total} found, showing ${(data.verses || []).length}):`));
+  (data.verses || []).slice(0, 5).forEach((verse) => {
+    const card = maiCard(`${verse.ref} · ${verse.surah || ''}`);
+    maiCapText(card, verse.text, 500);
+    card.appendChild(maiEl('div', 'mai-cite', `Quran ${verse.ref} · translation: Saheeh International`));
+    if (verse.surah_number && verse.verse) card.appendChild(maiOpenButton(verse.surah_number, verse.verse));
+    frag.appendChild(card);
+  });
+  return frag;
+}
+
+function maiHadithCard(data, heading) {
+  const frag = document.createDocumentFragment();
+  const hadiths = (data.hadiths || []).slice(0, 3);
+  frag.appendChild(maiEl('p', 'mai-text', heading || `Hadith mentioning “${data.query}” (showing ${hadiths.length}):`));
+  hadiths.forEach((hadith) => {
+    const card = maiCard(`${hadith.collection} ${hadith.number}`);
+    maiCapText(card, hadith.text, 650);
+    const grade = Array.isArray(hadith.grades) && hadith.grades.length
+      ? hadith.grades.map((g) => `${g.name || g.grader || ''}: ${g.grade || ''}`.trim()).join('; ')
+      : (typeof hadith.grades === 'string' ? hadith.grades : '');
+    card.appendChild(maiEl('div', 'mai-cite', `${hadith.collection}, Hadith ${hadith.number}${grade ? ` · ${grade}` : ''}`));
+    if (hadith.url && /^https:\/\/sunnah\.com\//.test(hadith.url)) {
+      const link = maiEl('a', 'mai-open-btn mai-link-btn', 'Read on sunnah.com');
+      link.href = hadith.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      card.appendChild(link);
+    }
+    frag.appendChild(card);
+  });
+  return frag;
+}
+
+function maiScholarNote() {
+  return maiEl('p', 'mai-note', 'This is source-backed reference, not a fatwa. For rulings, please consult a qualified scholar.');
+}
+
+/* ------------------------- intent routing ------------------------- */
+
+function maiExtractRef(query) {
+  const q = query.toLowerCase();
+  if (/ayat\s*(al|ul)?[-\s]?kursi|ayatul kursi/.test(q)) return { surah: 2, ayah: 255, end: null };
+  let match = query.match(/(\d{1,3})\s*[:.]\s*(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?/);
+  if (match) return { surah: Number(match[1]), ayah: Number(match[2]), end: match[3] ? Number(match[3]) : null };
+  // "Yasin 1-5" / "Taubah 118"
+  match = query.match(/^(.+?)\s+(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?\s*$/);
+  if (match && typeof matchSurahByName === 'function') {
+    const surah = matchSurahByName(match[1].replace(/^(show|read|open|verse|ayah|ayat)\s+/i, ''));
+    if (surah) return { surah: surah.number, ayah: Number(match[2]), end: match[3] ? Number(match[3]) : null };
+  }
+  return null;
+}
+
+function maiKeywords(query) {
+  const stop = new Set(('what does islam say about the a an in of to is are how why when who whom which can i we you he she they it this that for and or with from on at be do does did should would could tell me please explain meaning verse verses ayah ayat quran hadith sunnah prophet muhammad allah god muslim islamic ruling rule fatwa').split(' '));
+  return query.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/)
+    .filter((word) => word.length > 2 && !stop.has(word)).slice(0, 4).join(' ');
+}
+
+async function maiAnswer(query) {
+  const q = query.trim();
+  const lower = q.toLowerCase();
+
+  if (/^(assalamu|as-salamu|salam|hello|hi|hey)\b/.test(lower) || /^(help|what can you do)/.test(lower)) {
+    const frag = document.createDocumentFragment();
+    frag.appendChild(maiEl('p', 'mai-text', 'Wa alaikum assalam! I can fetch cited Quran verses, tafsir, word-by-word meanings, hadith, surah information, the 99 Names of Allah, and the verse of the day.'));
+    frag.appendChild(maiEl('p', 'mai-text', 'Try: “Show 9:118”, “Tafsir of Ayat al-Kursi”, “Verses about patience”, or “Hadith about intentions”.'));
+    frag.appendChild(maiScholarNote());
+    return { node: frag, text: 'Assalamu alaikum! Ask me for a verse, tafsir, hadith, or a topic like patience.' };
+  }
+
+  if (/names of allah|99 names|asma/.test(lower)) {
+    const data = await maiConnector('names_of_allah', {});
+    const frag = document.createDocumentFragment();
+    frag.appendChild(maiEl('p', 'mai-text', 'The 99 Names of Allah (first 12 — ask for a specific name to learn more):'));
+    const grid = maiEl('div', 'mai-names');
+    (data.names || []).slice(0, 12).forEach((name) => {
+      const item = maiEl('div', 'mai-name');
+      const ar = maiEl('span', 'mai-name-ar', name.arabic);
+      ar.dir = 'rtl'; ar.lang = 'ar';
+      item.appendChild(ar);
+      item.appendChild(maiEl('span', 'mai-name-tr', `${name.number}. ${name.transliteration}`));
+      item.appendChild(maiEl('span', 'mai-name-mean', name.meaning));
+      grid.appendChild(item);
+    });
+    frag.appendChild(grid);
+    return { node: frag, text: 'The 99 Names of Allah.' };
+  }
+
+  if (/verse of the day|ayah of the day|daily verse/.test(lower)) {
+    const data = await maiConnector('verse_of_the_day', {});
+    const frag = document.createDocumentFragment();
+    frag.appendChild(maiEl('p', 'mai-text', `Verse of the day (${data.date || 'today'}):`));
+    frag.appendChild(maiVerseCard({
+      surah: data.surah,
+      editions: { 'en.sahih': 'Saheeh International' },
+      verses: [{ ref: data.ref, arabic: data.arabic, 'en.sahih': data['en.sahih'] || data.translation || data.text }]
+    }));
+    return { node: frag, text: `Verse of the day: ${data.ref}` };
+  }
+
+  const ref = maiExtractRef(q);
+  const refString = ref ? (ref.end && ref.end > ref.ayah ? `${ref.surah}:${ref.ayah}-${ref.end}` : `${ref.surah}:${ref.ayah}`) : null;
+
+  if (/word[-\s]?by[-\s]?word/.test(lower)) {
+    if (!ref) return { node: maiEl('p', 'mai-text', 'Which ayah? Try “word by word 9:118”.'), text: 'Which ayah? Try “word by word 9:118”.' };
+    const data = await maiConnector('word_by_word', { ref: `${ref.surah}:${ref.ayah}` });
+    const frag = document.createDocumentFragment();
+    frag.appendChild(maiEl('p', 'mai-text', `Word by word — ${data.ref} (Surah ${data.surah}):`));
+    const list = maiEl('div', 'mai-words');
+    (data.words || []).slice(0, 60).forEach((word) => {
+      const item = maiEl('div', 'mai-word');
+      const ar = maiEl('span', 'mai-word-ar', word.arabic);
+      ar.dir = 'rtl'; ar.lang = 'ar';
+      item.appendChild(ar);
+      item.appendChild(maiEl('span', 'mai-word-tr', word.transliteration || ''));
+      item.appendChild(maiEl('span', 'mai-word-mean', word.meaning || ''));
+      list.appendChild(item);
+    });
+    frag.appendChild(list);
+    frag.appendChild(maiOpenButton(ref.surah, ref.ayah));
+    return { node: frag, text: `Word by word ${data.ref}` };
+  }
+
+  if (/tafsir|explain|interpretation|meaning of/.test(lower) && ref) {
+    const data = await maiConnector('tafsir', { ref: `${ref.surah}:${ref.ayah}`, max_chars: 2500 });
+    const frag = document.createDocumentFragment();
+    const card = maiCard(`Tafsir of ${data.ref} · Surah ${data.surah}`);
+    maiCapText(card, data.text, 900);
+    card.appendChild(maiEl('div', 'mai-cite', `Source: ${data.tafsir}${Array.isArray(data.covers_verses) && data.covers_verses.length ? ` · covers ${data.covers_verses.join(', ')}` : ''}`));
+    card.appendChild(maiOpenButton(ref.surah, ref.ayah));
+    frag.appendChild(card);
+    frag.appendChild(maiScholarNote());
+    return { node: frag, text: `Tafsir of ${data.ref}: ${String(data.text || '').slice(0, 500)}` };
+  }
+
+  if (/surah/.test(lower) && /(about|info|tell me|theme|revealed)/.test(lower)) {
+    let surahNumber = null;
+    const numMatch = lower.match(/surah\s+(\d{1,3})/);
+    if (numMatch) surahNumber = Number(numMatch[1]);
+    else if (typeof matchSurahByName === 'function') {
+      const namePart = q.replace(/.*surah\s+/i, '').replace(/\b(about|info|theme|revealed|tell me)\b.*$/i, '').trim();
+      const surah = matchSurahByName(namePart);
+      if (surah) surahNumber = surah.number;
+    }
+    if (surahNumber) {
+      const data = await maiConnector('surah_info', { surah: String(surahNumber) });
+      const s = data.surah || {};
+      const frag = document.createDocumentFragment();
+      const card = maiCard(`Surah ${s.number} · ${s.name} · ${s.name_arabic || ''}`);
+      card.appendChild(maiEl('p', 'mai-text', `${s.meaning || ''} · ${s.verses} ayahs · revealed in ${s.revelation === 'makkah' ? 'Makkah' : 'Madinah'} · revelation order ${s.revelation_order}`));
+      maiCapText(card, data.short || data.text, 700);
+      card.appendChild(maiOpenButton(s.number, 1));
+      frag.appendChild(card);
+      return { node: frag, text: `About Surah ${s.name}: ${data.short || ''}` };
+    }
+  }
+
+  if (/hadith|sunnah|prophet.*(said|saying)/.test(lower)) {
+    const topic = maiKeywords(q) || 'intentions';
+    const data = await maiConnector('search_hadith', { query: topic, limit: 3 });
+    const frag = document.createDocumentFragment();
+    frag.appendChild(maiHadithCard(data));
+    frag.appendChild(maiScholarNote());
+    return { node: frag, text: `Hadith about ${topic}` };
+  }
+
+  if (/(verses?|ayat|ayahs?)\s+about|quran.*about|search.*quran/.test(lower)) {
+    const topic = maiKeywords(q) || q;
+    const data = await maiConnector('search_quran', { query: topic, limit: 5 });
+    const frag = document.createDocumentFragment();
+    frag.appendChild(maiSearchQuranCard(data));
+    frag.appendChild(maiScholarNote());
+    return { node: frag, text: `Verses about ${topic}` };
+  }
+
+  if (ref) {
+    const data = await maiConnector('verse', { ref: refString });
+    return { node: maiVerseCard(data), text: `Quran ${refString}` };
+  }
+
+  // General question: Akhi conversational AI if configured, else
+  // source-backed search of Quran + Hadith (no invented synthesis).
+  if (maiState.configured === true) {
+    try {
+      const reply = await maiAskAkhi(q);
+      const frag = document.createDocumentFragment();
+      maiCapText(frag, reply, 2500);
+      frag.appendChild(maiEl('p', 'mai-note', 'Answered by Akhi Muslim AI. For rulings (fatwa), consult a qualified scholar.'));
+      return { node: frag, text: reply };
+    } catch (error) {
+      if (error && error.code === 'unconfigured') maiState.configured = false;
+      maiModeStatus();
+      // fall through to source mode
+    }
+  }
+
+  const topic = maiKeywords(q);
+  if (!topic) {
+    return {
+      node: maiEl('p', 'mai-text', 'Try asking for a verse (“9:118”), a topic (“verses about mercy”), a hadith (“hadith about intentions”), or tafsir (“tafsir of 2:255”).'),
+      text: 'Try a verse, topic, hadith, or tafsir request.'
+    };
+  }
+  const [quran, hadith] = await Promise.allSettled([
+    maiConnector('search_quran', { query: topic, limit: 3 }),
+    maiConnector('search_hadith', { query: topic, limit: 3 })
+  ]);
+  const frag = document.createDocumentFragment();
+  frag.appendChild(maiEl('p', 'mai-text', `Here is what the sources say about “${topic}”:`));
+  let found = false;
+  if (quran.status === 'fulfilled' && (quran.value.verses || []).length) {
+    frag.appendChild(maiSearchQuranCard(quran.value, 'From the Quran:'));
+    found = true;
+  }
+  if (hadith.status === 'fulfilled' && (hadith.value.hadiths || []).length) {
+    frag.appendChild(maiHadithCard(hadith.value, 'From the Hadith:'));
+    found = true;
+  }
+  if (!found) frag.appendChild(maiEl('p', 'mai-text', 'I could not find matching sources for that. Try a simpler topic word, like “patience”, “mercy”, or “parents”.'));
+  frag.appendChild(maiScholarNote());
+  return { node: frag, text: `Sources about ${topic}` };
+}
+
+async function maiAskAkhi(query) {
+  const context = {};
+  if (state.currentSurah) {
+    context.surah = state.currentSurah.number;
+    context.surahName = state.currentSurah.englishName;
+  }
+  // maiSend already recorded the current question in history.
+  const messages = maiState.history.slice(-10)
+    .map((m) => ({ role: m.role, content: m.text.slice(0, 2000) }));
+  const res = await maiFetchWithTimeout('/api/muslim-ai', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages, context })
+  }, 45000);
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 503 && data.configured === false) {
+    const err = new Error('Akhi not configured');
+    err.code = 'unconfigured';
+    throw err;
+  }
+  if (!res.ok || !data.reply) throw new Error(data.error || 'Muslim AI request failed');
+  return data.reply;
+}
+
+async function maiSend(rawText) {
+  const text = String(rawText || '').trim();
+  if (!text || maiState.busy) return;
+  maiState.busy = true;
+  maiState.els.send.disabled = true;
+  maiAddMessage('user', text, text);
+  const typing = maiAddMessage('assistant', maiEl('span', 'mai-typing', 'Searching the sources…'), null);
+  try {
+    await maiCheckConfigured();
+    const answer = await maiAnswer(text);
+    typing.remove();
+    maiAddMessage('assistant', answer.node, answer.text);
+  } catch (error) {
+    typing.remove();
+    const frag = document.createDocumentFragment();
+    frag.appendChild(maiEl('p', 'mai-text', 'Sorry — I could not reach the source service just now. Please check your connection and try again.'));
+    const retry = maiEl('button', 'mai-more', 'Try again');
+    retry.type = 'button';
+    retry.addEventListener('click', () => maiSend(text));
+    frag.appendChild(retry);
+    maiAddMessage('assistant', frag, 'Source service unavailable.');
+  } finally {
+    maiState.busy = false;
+    maiState.els.send.disabled = false;
+    maiScrollToEnd();
+  }
+}
+
+function maiToggle(force) {
+  maiState.open = typeof force === 'boolean' ? force : !maiState.open;
+  maiState.els.panel.hidden = !maiState.open;
+  maiState.els.launcher.setAttribute('aria-expanded', String(maiState.open));
+  document.body.classList.toggle('mai-open', maiState.open);
+  if (maiState.open) {
+    maiCheckConfigured();
+    maiScrollToEnd();
+    setTimeout(() => maiState.els.input.focus(), 60);
+  }
+}
+
+function initMuslimAi() {
+  if (document.getElementById('muslimAiLauncher')) return;
+  maiLoadChat();
+
+  const launcher = maiEl('button', 'mai-launcher');
+  launcher.id = 'muslimAiLauncher';
+  launcher.type = 'button';
+  launcher.setAttribute('aria-label', 'Open Muslim AI assistant');
+  launcher.setAttribute('aria-expanded', 'false');
+  launcher.setAttribute('aria-controls', 'muslimAiPanel');
+  const moon = maiEl('span', 'mai-launcher-moon', '☪');
+  moon.setAttribute('aria-hidden', 'true');
+  launcher.appendChild(moon);
+  launcher.appendChild(maiEl('span', 'mai-launcher-label', 'Muslim AI'));
+  const spark = maiEl('span', 'mai-launcher-spark', '✦');
+  spark.setAttribute('aria-hidden', 'true');
+  launcher.appendChild(spark);
+  launcher.addEventListener('click', () => maiToggle());
+
+  const panel = maiEl('section', 'mai-panel');
+  panel.id = 'muslimAiPanel';
+  panel.hidden = true;
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', 'Al Ghani Muslim AI assistant');
+
+  const header = maiEl('div', 'mai-header');
+  const titleWrap = maiEl('div', 'mai-title-wrap');
+  titleWrap.appendChild(maiEl('div', 'mai-title', '☪ Al Ghani Muslim AI'));
+  const status = maiEl('div', 'mai-status', 'Source-backed mode · Quran & Hadith with references');
+  titleWrap.appendChild(status);
+  header.appendChild(titleWrap);
+  const clearBtn = maiEl('button', 'mai-icon-btn', '🗑');
+  clearBtn.type = 'button';
+  clearBtn.title = 'Clear chat';
+  clearBtn.setAttribute('aria-label', 'Clear chat');
+  clearBtn.addEventListener('click', () => {
+    maiState.history = [];
+    maiSaveChat();
+    maiState.els.messages.textContent = '';
+    maiWelcome();
+  });
+  const closeBtn = maiEl('button', 'mai-icon-btn', '✕');
+  closeBtn.type = 'button';
+  closeBtn.setAttribute('aria-label', 'Close Muslim AI');
+  closeBtn.addEventListener('click', () => maiToggle(false));
+  header.appendChild(clearBtn);
+  header.appendChild(closeBtn);
+
+  const chips = maiEl('div', 'mai-chips');
+  MAI_SUGGESTIONS.forEach((suggestion) => {
+    const chip = maiEl('button', 'mai-chip', suggestion);
+    chip.type = 'button';
+    chip.addEventListener('click', () => maiSend(suggestion));
+    chips.appendChild(chip);
+  });
+
+  const messages = maiEl('div', 'mai-messages');
+  messages.setAttribute('aria-live', 'polite');
+
+  const form = maiEl('form', 'mai-form');
+  const input = maiEl('input', 'mai-input');
+  input.type = 'text';
+  input.placeholder = 'Ask about a verse, hadith, or topic…';
+  input.setAttribute('aria-label', 'Ask Muslim AI');
+  input.maxLength = 500;
+  input.autocomplete = 'off';
+  const send = maiEl('button', 'mai-send', 'Send');
+  send.type = 'submit';
+  form.appendChild(input);
+  form.appendChild(send);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const value = input.value;
+    input.value = '';
+    maiSend(value);
+  });
+
+  const footer = maiEl('div', 'mai-footer', 'Sources: ConnectorBay Quran API (Quran, Hadith, tafsir) · Optional AI: Akhi.ai · Reference only, not fatwa');
+
+  panel.appendChild(header);
+  panel.appendChild(chips);
+  panel.appendChild(messages);
+  panel.appendChild(form);
+  panel.appendChild(footer);
+
+  document.body.appendChild(launcher);
+  document.body.appendChild(panel);
+  maiState.els = { launcher, panel, status, messages, input, send, form };
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && maiState.open) maiToggle(false);
+  });
+
+  if (maiState.history.length) {
+    maiState.history.forEach((m) => {
+      const keep = maiState.history;
+      maiState.history = keep; // render without re-saving duplicates below
+      const wrap = maiEl('div', `mai-msg mai-msg-${m.role}`);
+      if (m.role === 'assistant') {
+        const avatar = maiEl('span', 'mai-avatar', '☪');
+        avatar.setAttribute('aria-hidden', 'true');
+        wrap.appendChild(avatar);
+      }
+      const bubble = maiEl('div', 'mai-bubble');
+      bubble.textContent = m.text;
+      wrap.appendChild(bubble);
+      messages.appendChild(wrap);
+    });
+  } else {
+    maiWelcome();
+  }
+}
+
+function maiWelcome() {
+  const frag = document.createDocumentFragment();
+  frag.appendChild(maiEl('p', 'mai-text', 'Assalamu alaikum! I’m your Muslim AI assistant. Ask me for a verse, tafsir, hadith, or a topic — every answer comes with its source.'));
+  frag.appendChild(maiEl('p', 'mai-text', 'Try “Show 9:118” or tap a suggestion above.'));
+  maiAddMessage('assistant', frag, null);
+}
+
+
 function init() {
   renderHijriDate();
+  initMuslimAi();
   initNotice();
   installEventListeners();
   initAuth();

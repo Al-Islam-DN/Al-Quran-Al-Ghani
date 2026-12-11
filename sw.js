@@ -12,7 +12,7 @@
      is NOT auto-stored.
    - Everything else: straight to the network, untouched. */
 
-const CACHE_VERSION = 'v5';
+const CACHE_VERSION = 'v6';
 const SHELL_CACHE = `alquran-shell-${CACHE_VERSION}`;
 const API_CACHE = `alquran-api-${CACHE_VERSION}`;
 const AUDIO_CACHE = 'alquran-audio-v1';

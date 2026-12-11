@@ -243,3 +243,22 @@ Verified live against the Quran.com API v4 before building:
   are the print's). QUL's "Indopak 15 lines layout (Qudratullah)"
   JSON would give exact line breaks too, but its download requires
   a QUL account sign-in.
+
+
+## Addendum 6 — Muslim AI popup sources (2026-12-10)
+
+- **ConnectorBay Quran REST** (`https://quran.connectorbay.com/v1/tools/<tool>`,
+  keyless, CORS `Access-Control-Allow-Origin: *`): tools used are `verse`,
+  `search_quran`, `search_hadith`, `tafsir` (max_chars minimum 1000),
+  `word_by_word`, `surah_info` (surah as string), `names_of_allah`, and
+  `verse_of_the_day`. Responses carry cited source text (Quran text and
+  Saheeh International translation via alquran.cloud / Islamic Network,
+  hadith with sunnah.com links, Ibn Kathir Abridged tafsir) and state they
+  are reference, not fatwa. The popup renders this text with references and
+  does not synthesize rulings.
+- **Akhi.ai Muslim AI API** (optional): OpenAI-compatible base URL
+  `https://app.akhi.ai/api/v1`, model `akhi-chat`, adab-first / halal-only /
+  scholar-deferring. Requires an account API key, kept only in the Vercel
+  `AKHI_API_KEY` environment variable and called from `api/muslim-ai.js`.
+  Free beta allowance at time of writing: 500 requests + 10 realtime
+  minutes, then usage-based pricing.
