@@ -29,6 +29,7 @@ const MULTI_LISTENER_KEY = 'alquran_multi_listener';
 const MULTI_BOUNDS_KEY = 'alquran_multi_listener_bounds';
 const FEATURES_KEY = 'alquran_features';
 const JUZ_LISTENER_KEY = 'alquran_juz_listener';
+const SURAH_QUEUE_KEY = 'alquran_surah_queue';
 const SPEED_KEY = 'alquran_speed';
 const SCRIPT_KEY = 'alquran_script';
 const MUSHAF_KEY = 'alquran_mushaf';
@@ -234,6 +235,14 @@ const elements = {
   listenJuzFromSelect: document.getElementById('listenJuzFromSelect'),
   listenJuzToSelect: document.getElementById('listenJuzToSelect'),
   listenOpenReaderButton: document.getElementById('listenOpenReaderButton'),
+  queueSurahSelect: document.getElementById('queueSurahSelect'),
+  queueAddButton: document.getElementById('queueAddButton'),
+  queueSurahList: document.getElementById('queueSurahList'),
+  queueStatus: document.getElementById('queueStatus'),
+  queuePlayButton: document.getElementById('queuePlayButton'),
+  queueClearButton: document.getElementById('queueClearButton'),
+  queueAddCurrentButton: document.getElementById('queueAddCurrentButton'),
+  queuePlayReaderButton: document.getElementById('queuePlayReaderButton'),
   speedSelect: document.getElementById('speedSelect'),
   loopToggle: document.getElementById('loopToggle'),
   sleepSelect: document.getElementById('sleepSelect'),
@@ -491,6 +500,16 @@ function readPrayerLocationSetting() {
   return { type: 'city', city: 'New York', country: 'United States' };
 }
 
+function readSurahQueueSetting() {
+  try {
+    const saved = JSON.parse(storageGet(SURAH_QUEUE_KEY));
+    if (Array.isArray(saved)) {
+      return saved.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 114);
+    }
+  } catch (error) { /* fall through */ }
+  return [];
+}
+
 function readMultiListenerSetting() {
   try {
     const saved = JSON.parse(storageGet(MULTI_LISTENER_KEY));
@@ -563,6 +582,7 @@ const state = {
   rangeBlock: 0,
   rangeFocus: false,
   multiSurahs: readMultiListenerSetting(),
+  surahQueue: readSurahQueueSetting(),
   multiBounds: readMultiBoundsSetting(),
   features: readFeaturesSetting(),
   juzListener: readJuzListenerSetting(),
@@ -3591,7 +3611,7 @@ function applyFeatures() {
   } else if (elements.ayahList) {
     elements.ayahList.classList.toggle('hide-translation', !state.translationVisible);
   }
-  if (!featureEnabled('multiListener') && state.playbackMode === 'multi') stopAudio();
+  if (!featureEnabled('multiListener') && (state.playbackMode === 'multi' || state.playbackMode === 'queue')) stopAudio();
   if (!featureEnabled('juzListener') && state.playbackMode === 'juz') stopAudio();
   if (!featureEnabled('rangeFocus') && state.rangeFocus) exitRangeFocus();
   updateEditRecitationVisibility();
@@ -3704,6 +3724,13 @@ function updatePlaybackUi() {
       ? (isPlaying ? '❚❚ Pause multi' : '▶ Resume multi')
       : '▶ Play multi';
   }
+  [elements.queuePlayButton, elements.queuePlayReaderButton].forEach((button) => {
+    if (button) {
+      button.textContent = state.playbackMode === 'queue' && hasTrack
+        ? (isPlaying ? '❚❚ Pause queue' : '▶ Resume queue')
+        : '▶ Play queue';
+    }
+  });
   if (elements.playJuzButton) {
     elements.playJuzButton.textContent = state.playbackMode === 'juz' && hasTrack
       ? (isPlaying ? '❚❚ Pause Juz' : '▶ Resume Juz')
@@ -3738,10 +3765,18 @@ function updatePlaybackUi() {
     if (entry && typeof entry === 'object') {
       const surah = state.surahs.find((item) => item.number === entry.surah);
       const name = surah ? surah.englishName : `Surah ${entry.surah}`;
-      elements.audioStatus.textContent = state.playbackMode === 'multi'
-        ? `${isPlaying ? 'Playing' : 'Paused'} Multi Listener · ${name} ${entry.surah}:${entry.ayah}`
+      const nextSurahNumber = state.playbackMode === 'queue' && Array.isArray(meta.surahs)
+        ? meta.surahs[(entry.surahOrder || 0) + 1] : null;
+      const nextSurah = nextSurahNumber
+        ? state.surahs.find((item) => item.number === nextSurahNumber) : null;
+      elements.audioStatus.textContent = state.playbackMode === 'queue'
+        ? `${isPlaying ? 'Playing' : 'Paused'} Surah Queue · ${name} ${entry.surah}:${entry.ayah}`
           + (meta.totalSurahs ? ` · surah ${(entry.surahOrder || 0) + 1} of ${meta.totalSurahs}` : '')
-        : `${isPlaying ? 'Playing' : 'Paused'} Juz Listener · Juz ${meta.fromJuz}–${meta.toJuz} · ${name} ${entry.surah}:${entry.ayah}`;
+          + (nextSurah ? ` · Next: ${nextSurah.englishName}` : '')
+        : state.playbackMode === 'multi'
+          ? `${isPlaying ? 'Playing' : 'Paused'} Multi Listener · ${name} ${entry.surah}:${entry.ayah}`
+            + (meta.totalSurahs ? ` · surah ${(entry.surahOrder || 0) + 1} of ${meta.totalSurahs}` : '')
+          : `${isPlaying ? 'Playing' : 'Paused'} Juz Listener · Juz ${meta.fromJuz}–${meta.toJuz} · ${name} ${entry.surah}:${entry.ayah}`;
     } else {
       elements.audioStatus.textContent = '';
     }
@@ -3966,7 +4001,7 @@ function startListenerPlayback(mode, entries, meta) {
 }
 
 function isListenerMode() {
-  return state.playbackMode === 'multi' || state.playbackMode === 'juz';
+  return state.playbackMode === 'multi' || state.playbackMode === 'juz' || state.playbackMode === 'queue';
 }
 
 function togglePauseResume() {
@@ -4348,8 +4383,20 @@ function moveMultiSurah(index, step) {
   const [moved] = state.multiSurahs.splice(index, 1);
   state.multiSurahs.splice(target, 0, moved);
   persistMultiSurahs();
+  if (elements.queueSurahSelect) {
+    const previousQueue = elements.queueSurahSelect.value;
+    elements.queueSurahSelect.replaceChildren();
+    state.surahs.forEach((surah) => {
+      const option = document.createElement('option');
+      option.value = String(surah.number);
+      option.textContent = `${surah.number}. ${surah.englishName} (${surah.numberOfAyahs} ayahs)`;
+      elements.queueSurahSelect.append(option);
+    });
+    if (previousQueue) elements.queueSurahSelect.value = previousQueue;
+  }
   syncMultiBoundsToList();
   renderMultiSurahList();
+  renderSurahQueue();
   updateListenSummaries();
 }
 
@@ -4412,6 +4459,12 @@ function updateListenerControls() {
     elements.playJuzButton.disabled = fullSurah;
     elements.playJuzButton.title = note;
   }
+  [elements.queuePlayButton, elements.queuePlayReaderButton].forEach((button) => {
+    if (button) {
+      button.disabled = fullSurah || !state.surahQueue.length;
+      button.title = note;
+    }
+  });
   if (fullSurah) {
     setMultiStatus(note);
     setJuzListenerStatus(note);
@@ -4449,6 +4502,125 @@ function handleJuzListenerChange(changed, source) {
   persistJuzListener();
   updateListenSummaries();
   if (state.playbackMode === 'juz') stopAudio();
+}
+
+
+/* Surah Queue: whole surahs in the user's chosen order. When one
+   surah finishes, the next whole surah starts automatically. */
+function persistSurahQueue() {
+  storageSet(SURAH_QUEUE_KEY, JSON.stringify(state.surahQueue));
+}
+
+function setQueueStatus(message) {
+  if (elements.queueStatus) elements.queueStatus.textContent = message || '';
+}
+
+function renderSurahQueue() {
+  if (elements.queueSurahList) {
+    elements.queueSurahList.replaceChildren();
+    state.surahQueue.forEach((surahNumber, index) => {
+      const surah = state.surahs.find((item) => item.number === surahNumber);
+      const item = document.createElement('li');
+      item.className = 'listener-item';
+      const name = document.createElement('span');
+      name.className = 'listener-item-name';
+      name.textContent = `${index + 1}. ${surah ? surah.englishName : `Surah ${surahNumber}`}`
+        + (index === 0 ? ' · plays first' : '');
+      const up = document.createElement('button');
+      up.type = 'button';
+      up.textContent = '↑';
+      up.disabled = index === 0;
+      up.setAttribute('aria-label', `Move ${name.textContent} up in queue`);
+      up.addEventListener('click', () => moveQueuedSurah(index, -1));
+      const down = document.createElement('button');
+      down.type = 'button';
+      down.textContent = '↓';
+      down.disabled = index === state.surahQueue.length - 1;
+      down.setAttribute('aria-label', `Move ${name.textContent} down in queue`);
+      down.addEventListener('click', () => moveQueuedSurah(index, 1));
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '✕';
+      remove.setAttribute('aria-label', `Remove ${name.textContent} from queue`);
+      remove.addEventListener('click', () => {
+        state.surahQueue.splice(index, 1);
+        persistSurahQueue();
+        renderSurahQueue();
+      });
+      item.append(name, up, down, remove);
+      elements.queueSurahList.append(item);
+    });
+  }
+  if (!state.surahQueue.length) {
+    setQueueStatus('Queue is empty — add a surah, then add the different surah to play after it.');
+  } else {
+    const names = state.surahQueue.map((n) => {
+      const surah = state.surahs.find((item) => item.number === n);
+      return surah ? surah.englishName : `Surah ${n}`;
+    });
+    setQueueStatus(`Next up: ${names.join(' → ')}`);
+  }
+  updateListenerControls();
+}
+
+function moveQueuedSurah(index, step) {
+  const target = index + step;
+  if (target < 0 || target >= state.surahQueue.length) return;
+  const [moved] = state.surahQueue.splice(index, 1);
+  state.surahQueue.splice(target, 0, moved);
+  persistSurahQueue();
+  renderSurahQueue();
+}
+
+function addSurahToQueue(surahNumber) {
+  const number = Number(surahNumber);
+  if (!Number.isInteger(number) || number < 1 || number > 114) {
+    setQueueStatus('Choose a surah to add first.');
+    return;
+  }
+  state.surahQueue.push(number);
+  persistSurahQueue();
+  renderSurahQueue();
+  const surah = state.surahs.find((item) => item.number === number);
+  setQueueStatus(`Added ${surah ? surah.englishName : `Surah ${number}`} to queue · `
+    + state.surahQueue.map((n) => {
+      const item = state.surahs.find((s) => s.number === n);
+      return item ? item.englishName : `Surah ${n}`;
+    }).join(' → '));
+}
+
+function buildSurahQueueEntries() {
+  const counts = ayahCountsBySurah();
+  const entries = [];
+  state.surahQueue.forEach((surahNumber, surahOrder) => {
+    const total = countFor(counts, surahNumber);
+    for (let ayah = 1; ayah <= total; ayah++) {
+      entries.push({ surah: surahNumber, ayah, surahOrder });
+    }
+  });
+  return entries;
+}
+
+function toggleSurahQueuePlayback() {
+  if (state.playbackMode === 'queue' && state.queuePos >= 0) {
+    togglePauseResume();
+    return;
+  }
+  if (!state.surahQueue.length) {
+    setQueueStatus('Queue is empty — add a surah first, then the surah to play after it.');
+    if (window.location.hash !== '#/listen') window.location.hash = '#/listen';
+    showPage('listen');
+    return;
+  }
+  const entries = buildSurahQueueEntries();
+  if (!entries.length) {
+    setQueueStatus('Surah list is still loading — try again in a moment.');
+    return;
+  }
+  startListenerPlayback('queue', entries, {
+    totalSurahs: state.surahQueue.length,
+    surahs: [...state.surahQueue]
+  });
 }
 
 function toggleMultiPlayback() {
@@ -7250,6 +7422,26 @@ function installEventListeners() {
     elements.dailySuggestionOpen.addEventListener('click', () => openSurah(dailySuggestion().surah));
   }
   if (elements.listenPlayMultiButton) elements.listenPlayMultiButton.addEventListener('click', toggleMultiPlayback);
+  if (elements.queueAddButton) {
+    elements.queueAddButton.addEventListener('click', () => {
+      addSurahToQueue(elements.queueSurahSelect && elements.queueSurahSelect.value);
+    });
+  }
+  if (elements.queuePlayButton) elements.queuePlayButton.addEventListener('click', toggleSurahQueuePlayback);
+  if (elements.queuePlayReaderButton) elements.queuePlayReaderButton.addEventListener('click', toggleSurahQueuePlayback);
+  if (elements.queueAddCurrentButton) {
+    elements.queueAddCurrentButton.addEventListener('click', () => {
+      if (state.currentSurah) addSurahToQueue(state.currentSurah.number);
+    });
+  }
+  if (elements.queueClearButton) {
+    elements.queueClearButton.addEventListener('click', () => {
+      state.surahQueue = [];
+      persistSurahQueue();
+      if (state.playbackMode === 'queue') stopAudio();
+      renderSurahQueue();
+    });
+  }
   if (elements.listenPlayJuzButton) elements.listenPlayJuzButton.addEventListener('click', toggleJuzPlayback);
   if (elements.listenOpenReaderButton) {
     elements.listenOpenReaderButton.addEventListener('click', () => {

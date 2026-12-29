@@ -208,10 +208,21 @@
       <div data-page-section="listen" hidden>
       <div class="page-heading">
         <p class="section-kicker">Listen</p>
-        <h2>Multi Listener &amp; Juz Listener</h2>
+        <h2>Surah Queue, Multi Listener &amp; Juz Listener</h2>
         <p>Listen across surahs without stopping. Choose surahs and what Juz to what Juz here, and adjust Ayah repeating / Range repeating in <strong>Edit recitation</strong>.</p>
       </div>
       <div class="listen-cards">
+        <section class="listen-card" aria-labelledby="listenQueueTitle" data-feature-group="multiListener">
+          <h3 id="listenQueueTitle">⏭ Surah Queue</h3>
+          <p>Play one whole surah, then automatically play a whole different surah you choose next. Add surahs in your order, move them up or down, or remove them.</p>
+          <label class="control-label" for="queueSurahSelect">Surah to add</label>
+          <select id="queueSurahSelect" class="select-control listener-select"></select>
+          <button id="queueAddButton" class="button button-quiet" type="button">+ Add to queue</button>
+          <ol id="queueSurahList" class="listener-list" aria-label="Surah Queue"></ol>
+          <p id="queueStatus" class="listen-summary" role="status" aria-live="polite"></p>
+          <button id="queuePlayButton" class="button button-gold" type="button">▶ Play queue</button>
+          <button id="queueClearButton" class="button button-quiet" type="button">Clear queue</button>
+        </section>
         <section class="listen-card" aria-labelledby="listenMultiTitle" data-feature-group="multiListener">
           <h3 id="listenMultiTitle">🎧 Multi Listener</h3>
           <p>Multiple surahs, one after another, in your order. Choose a start surah and ayah and an end surah and ayah — Start trims the first surah, End trims the last. With no list chosen, Play multi plays Start to End in Quran order.</p>
@@ -337,6 +348,8 @@
       <div class="reader-controls" aria-label="Reader controls">
         <div class="control-group playback-controls">
           <button id="playAllButton" class="button button-gold" type="button">▶ Play all</button>
+          <button id="queueAddCurrentButton" class="button button-quiet" type="button" data-feature-group="multiListener">+ Add this surah to queue</button>
+          <button id="queuePlayReaderButton" class="button button-quiet" type="button" data-feature-group="multiListener">▶ Play queue</button>
           <button id="pauseResumeButton" class="button button-gold pause-resume-button" type="button" disabled aria-label="Pause playback">⏸ Pause</button>
           <button id="stopAudioButton" class="button button-quiet" type="button" disabled>■ Stop</button>
           <span id="audioStatus" class="audio-status" aria-live="polite"></span>
